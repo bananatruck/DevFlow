@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="DevFlow is an AI-powered developer workflow agent that turns feature requests into working, PR-ready code.">
+    <meta name="theme-color" content="#070609">
+    <title>DevFlow — From request to PR-ready code</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header>
+      <a class="brand" href="#top" aria-label="DevFlow home"><span class="logo">D<span>F</span></span>DevFlow</a>
+      <nav aria-label="Primary navigation"><a href="#workflow">Workflow</a><a href="#capabilities">Capabilities</a><a href="#architecture">Architecture</a></nav>
+      <a class="repo-link" href="https://github.com/bananatruck/DevFlow">GitHub <span aria-hidden="true">↗</span></a>
+    </header>
+
+    <main id="main">
+      <section class="hero" id="top">
+        <div class="hero-main">
+          <p class="kicker"><span></span> Developer workflow automation</p>
+          <h1>Turn a feature request into <em>PR-ready code.</em></h1>
+          <p class="lede">DevFlow analyzes a repository, creates an executable plan, writes and validates code, then packages the result into a reviewable summary.</p>
+          <div class="actions"><a class="button primary" href="https://github.com/bananatruck/DevFlow">Explore DevFlow <span>↗</span></a><a class="button secondary" href="#workflow">View the workflow <span>↓</span></a></div>
+          <div class="signal-row"><span><b>5</b> workflow stages</span><span><b>2</b> model providers</span><span><b>1</b> reviewable outcome</span></div>
+        </div>
+
+        <aside class="release-notes" aria-label="DevFlow principles">
+          <p class="aside-title"><i></i> System principles</p>
+          <a href="#workflow"><strong>Plan before execution</strong><span>01</span></a>
+          <a href="#capabilities"><strong>Validate every change</strong><span>02</span></a>
+          <a href="#architecture"><strong>Keep artifacts reviewable</strong><span>03</span></a>
+        </aside>
+
+        <div class="terminal" aria-label="Example DevFlow run">
+          <div class="terminal-bar"><span></span><span></span><span></span><small>devflow — run_8ac21f</small><b>● live</b></div>
+          <div class="terminal-body">
+            <p><i>$</i> devflow run <strong>"add team invitations"</strong></p>
+            <p class="muted">┌ inspecting repository</p>
+            <p><span class="done">✓</span> plan <small>12 files mapped · 4 steps</small></p>
+            <p><span class="done">✓</span> checklist <small>guardrails attached</small></p>
+            <p><span class="active">◆</span> execute <small>implementing invitation service</small></p>
+            <p class="muted">│  apps/api/src/invitations.py&nbsp;&nbsp; +84</p>
+            <p class="muted">│  apps/web/src/invite-form.tsx +61</p>
+            <p><span class="queued">○</span> validate <small>tests queued</small></p>
+            <p><span class="queued">○</span> summary <small>waiting</small></p>
+          </div>
+          <div class="terminal-foot"><span>DeepSeek primary</span><span>isolated tools</span><span>auto-retry enabled</span></div>
+        </div>
+      </section>
+
+      <section class="workflow" id="workflow">
+        <div class="section-head"><p class="kicker"><span></span> One bounded loop</p><h2>From intent to implementation, with evidence at every step.</h2></div>
+        <ol class="steps">
+          <li><span>01</span><div><b>Plan</b><small>Map the repository and reason about the request.</small></div><i>→</i></li>
+          <li><span>02</span><div><b>Checklist</b><small>Break the plan into explicit, verifiable tasks.</small></div><i>→</i></li>
+          <li><span>03</span><div><b>Execute</b><small>Edit code through bounded repository tools.</small></div><i>→</i></li>
+          <li><span>04</span><div><b>Validate</b><small>Run tests and repair failures automatically.</small></div><i>→</i></li>
+          <li><span>05</span><div><b>Summary</b><small>Produce a clear, PR-ready change record.</small></div></li>
+        </ol>
+      </section>
+
+      <section class="capabilities" id="capabilities">
+        <article class="feature feature-purple"><span class="num">01</span><div><p>Model routing</p><h3>Use the right reasoning engine for the task.</h3><p class="body-copy">A provider layer routes between DeepSeek and Kimi while keeping the agent workflow independent of any single model.</p></div><div class="router-card"><span>incoming task</span><b>LLM Router</b><i>DeepSeek</i><i>Kimi fallback</i></div></article>
+        <article class="feature"><span class="num">02</span><div><p>Repository intelligence</p><h3>Understand structure before changing it.</h3><p class="body-copy">Repository maps, AST-aware parsing, Git operations, and sandboxed execution give the agent focused context and bounded tools.</p></div><div class="tree-card"><p>repo/</p><p>├── <b>apps/api</b> <span>mapped</span></p><p>├── <b>apps/web</b> <span>mapped</span></p><p>└── <b>tests</b> <span>12 found</span></p></div></article>
+        <article class="feature"><span class="num">03</span><div><p>Repair loop</p><h3>Test failures become the next input.</h3><p class="body-copy">Validation results feed a bounded retry cycle so fixes are based on concrete feedback, not silent guesswork.</p></div><div class="loop" aria-hidden="true"><span>write</span><span>test</span><span>repair</span><b>↻</b></div></article>
+      </section>
+
+      <section class="architecture" id="architecture">
+        <div><p class="kicker"><span></span> Full-stack workspace</p><h2>Built for observable, repeatable agent runs.</h2><p>A Next.js dashboard tracks run progress and artifacts while a FastAPI service orchestrates the LangGraph workflow, model adapters, tools, and PostgreSQL persistence.</p><a href="https://github.com/bananatruck/DevFlow#%EF%B8%8F-architecture">Read the architecture <span>↗</span></a></div>
+        <div class="stack" aria-label="DevFlow architecture diagram"><section><small>Interface</small><b>Next.js dashboard</b><span>runs · artifacts · diffs</span></section><i>HTTP / polling</i><section><small>Orchestration</small><b>FastAPI + LangGraph</b><span>plan · execute · validate</span></section><i>structured state</i><section class="split"><b>LLM adapters</b><b>Repository tools</b><b>PostgreSQL</b></section></div>
+      </section>
+
+      <section class="cta"><p class="kicker"><span></span> Open source · MIT</p><h2>Move from prompting to a workflow you can inspect.</h2><a class="button light" href="https://github.com/bananatruck/DevFlow">View DevFlow on GitHub <span>↗</span></a></section>
+    </main>
+    <footer><a class="brand" href="#top"><span class="logo">D<span>F</span></span>DevFlow</a><p>AI-powered developer workflow automation.</p><a href="https://github.com/bananatruck/DevFlow">Source ↗</a></footer>
+  </body>
+</html>
