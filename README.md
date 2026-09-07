@@ -1,132 +1,50 @@
-# DevFlow Agent 🚀
+# DevFlow
 
-AI-powered developer workflow automation that turns feature requests into working code.
+A LangGraph developer-workflow agent: paste a feature request, get a branch, a
+patch, and a test summary.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
-[![Next.js 14](https://img.shields.io/badge/Next.js-14-black.svg)](https://nextjs.org/)
+v1 is defined in [`PLAN.md`](PLAN.md). This README describes the code that is
+actually in the tree, not the product that was planned around it.
 
 ```
-┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│   📝 PLAN       │───▶│   ✅ CHECKLIST  │───▶│   🔧 EXECUTE    │───▶│   📋 SUMMARY    │
-│  Analyze repo   │    │  Break down     │    │  Write code     │    │  PR-ready       │
-│  Create plan    │    │  into steps     │    │  Run tests      │    │  description    │
-└─────────────────┘    └─────────────────┘    └─────────────────┘    └─────────────────┘
+plan → checklist → execute → validate → summary
 ```
 
-## ✨ Features
+The graph lives in `apps/api/src/agent/workflow.py`. The FastAPI app wraps it.
+The Next.js app in `apps/web/` is a dashboard over the same loop.
 
-- **🤖 LLM-Powered** — Uses DeepSeek and Kimi for intelligent code generation
-- **📊 4-Step Workflow** — Plan → Checklist → Execute → Summary (LangGraph)
-- **🔄 Auto-Retry** — Automatic validation and repair loops
-- **🌲 AST Parsing** — Smart code understanding with tree-sitter
-- **🎨 Modern UI** — Next.js dashboard with dark mode and real-time updates
-- **🐳 Docker Ready** — One-command deployment with health checks
+## What is implemented
 
-## 🚀 Quick Start
+- LangGraph workflow with those five nodes, plus a retry/repair loop
+- Tools: `git_ops`, `repo` (stdlib `ast`, not tree-sitter), `sandbox`
+- LLM adapters for DeepSeek and Kimi
+- FastAPI routes under `apps/api/src/api/`
+- A Next.js dashboard shell
 
-### Prerequisites
+## What is not
 
-- Docker & Docker Compose
-- DeepSeek API key ([Get one here](https://platform.deepseek.com))
+An earlier README claimed tree-sitter, RAG, Redis, and auth. None of those are
+imported by the workflow. The stub modules that sat next to it (`core`,
+`planner`, `executor`, `memory`) have been removed so they cannot be mistaken
+for the real graph.
 
-### 1. Clone & Configure
+Alembic is in the tree but there is no initial revision, so `alembic upgrade
+head` does not do anything yet. Do not add auth or RAG until the loop is
+demoable.
+
+## Run
 
 ```bash
-git clone https://github.com/yourusername/devflow-agent.git
-cd devflow-agent
-cp .env.example .env
-```
+git clone https://github.com/bananatruck/DevFlow.git
+cd DevFlow
+cp .env.example .env   # DEEPSEEK_API_KEY is required for a live run
 
-Edit `.env` and add your API key:
-```env
-DEEPSEEK_API_KEY=your_api_key_here
-```
-
-### 2. Start Services
-
-```bash
-docker compose -f infra/docker-compose.yml up -d
-```
-
-### 3. Open Dashboard
-
-Navigate to [http://localhost:3000](http://localhost:3000)
-
-## 🏗️ Architecture
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                      NEXT.JS FRONTEND (3000)                     │
-│     Dashboard  │  New Run Form  │  Run Detail  │  Artifacts     │
-└──────────────────────────────┬──────────────────────────────────┘
-                               │ HTTP/Polling
-┌──────────────────────────────▼──────────────────────────────────┐
-│                     FASTAPI BACKEND (8000)                       │
-│  ┌─────────────────────────────────────────────────────────────┐│
-│  │                     LangGraph Workflow                       ││
-│  │   Plan → Checklist → Execute → Validate → Summary           ││
-│  └─────────────────────────────────────────────────────────────┘│
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────────┐  │
-│  │ LLM Router  │  │   Tools     │  │       Database          │  │
-│  │ DeepSeek    │  │ repo_map    │  │  PostgreSQL + Alembic   │  │
-│  │ Kimi        │  │ git_ops     │  │  Users, Runs, Artifacts │  │
-│  └─────────────┘  │ sandbox     │  └─────────────────────────┘  │
-│                   └─────────────┘                                │
-└──────────────────────────────────────────────────────────────────┘
-```
-
-## 📁 Project Structure
-
-```
-devflow-agent/
-├── apps/
-│   ├── api/                  # FastAPI backend
-│   │   ├── src/
-│   │   │   ├── agent/        # LangGraph workflow & prompts
-│   │   │   ├── api/          # Routes & main app
-│   │   │   ├── database/     # SQLModel tables & migrations
-│   │   │   ├── llm/          # DeepSeek & Kimi adapters
-│   │   │   └── tools/        # Repo, Git, Sandbox tools
-│   │   └── alembic/          # DB migrations
-│   └── web/                  # Next.js frontend
-│       └── src/
-│           ├── app/          # App Router pages
-│           ├── components/   # shadcn/ui components
-│           └── lib/          # API client
-├── infra/
-│   ├── docker/               # Dockerfiles
-│   └── docker-compose.yml    # Full stack deployment
-├── packages/
-│   └── shared/               # Shared TypeScript types
-└── tests/
-    └── eval_set/             # Evaluation dataset
-```
-
-## 🔌 API Endpoints
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `POST` | `/api/runs` | Create new agent run |
-| `GET` | `/api/runs` | List all runs |
-| `GET` | `/api/runs/{id}` | Get run status |
-| `GET` | `/api/runs/{id}/artifacts` | Get run artifacts (plan, checklist, summary) |
-| `GET` | `/api/runs/{id}/diff` | Get generated diff |
-| `DELETE` | `/api/runs/{id}` | Cancel run |
-| `GET` | `/api/health` | Health check |
-
-## 🛠️ Local Development
-
-### Backend (FastAPI)
-
-```bash
 cd apps/api
-pip install uv
-uv pip install -e ".[dev]"
+pip install -e ".[dev]"
 python -m uvicorn src.api.main:app --reload
 ```
 
-### Frontend (Next.js)
+Dashboard, in another shell:
 
 ```bash
 cd apps/web
@@ -134,36 +52,18 @@ npm install
 npm run dev
 ```
 
-### Database
+Full stack: `docker compose -f infra/docker-compose.yml up`.
+
+## Tests
 
 ```bash
-# Start Postgres
-docker compose -f infra/docker-compose.yml up postgres -d
-
-# Run migrations
-cd apps/api
-alembic upgrade head
+pip install -e "apps/api[dev]"
+PYTHONPATH=apps/api pytest -q tests
 ```
 
-## ⚙️ Configuration
+CI runs that same command. It used to install `devflow_app/`, a directory that
+was never committed, so every run failed.
 
-See [`.env.example`](.env.example) for all options. Key variables:
+## License
 
-| Variable | Description | Required |
-|----------|-------------|----------|
-| `DEEPSEEK_API_KEY` | DeepSeek API key | ✅ |
-| `KIMI_API_KEY` | Kimi/Moonshot API key (fallback) | ❌ |
-| `DATABASE_URL` | PostgreSQL connection string | ✅ |
-| `JWT_SECRET_KEY` | Secret for auth tokens | ✅ |
-
-## 🗺️ Roadmap
-
-- [ ] GitHub OAuth integration
-- [ ] CLI enhancements (`devflow run`, `devflow eval`)
-- [ ] SSE for real-time streaming updates
-- [ ] Evaluation harness with metrics dashboard
-- [ ] Sandbox container for isolated execution
-
-## 📄 License
-
-MIT © 2026
+MIT.
