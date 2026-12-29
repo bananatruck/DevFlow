@@ -1,111 +1,64 @@
-/**
- * API client for DevFlow backend
- */
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api';
-
-export interface RunCreateRequest {
-    feature_request: string;
-    repo_path: string;
-    base_branch?: string;
-    model_profile?: string;
-}
-
-export interface RunResponse {
-    run_id: string;
-    status: RunStatus;
-    current_step: string | null;
-    progress: number;
-    message: string | null;
-    created_at: string;
-    updated_at: string | null;
-}
-
-export interface RunArtifacts {
-    run_id: string;
-    plan_markdown: string | null;
-    checklist_markdown: string | null;
-    summary_markdown: string | null;
-    diff: string | null;
-    raw_events: Record<string, unknown>[];
-}
-
-export interface RunListResponse {
-    runs: RunResponse[];
-    total: number;
-    page: number;
-    per_page: number;
-}
+/** The local DevFlow server. */
+const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api";
 
 export type RunStatus =
-    | 'queued'
-    | 'planning'
-    | 'checklist'
-    | 'executing'
-    | 'validating'
-    | 'summarizing'
-    | 'completed'
-    | 'failed'
-    | 'cancelled';
+  | "queued"
+  | "planning"
+  | "checklist"
+  | "executing"
+  | "validating"
+  | "repairing"
+  | "summarizing"
+  | "completed"
+  | "failed"
+  | "cancelled";
 
-class ApiClient {
-    private baseUrl: string;
-
-    constructor(baseUrl: string = API_BASE) {
-        this.baseUrl = baseUrl;
-    }
-
-    private async request<T>(
-        endpoint: string,
-        options: RequestInit = {}
-    ): Promise<T> {
-        const url = `${this.baseUrl}${endpoint}`;
-
-        const response = await fetch(url, {
-            ...options,
-            headers: {
-                'Content-Type': 'application/json',
-                ...options.headers,
-            },
-        });
-
-        if (!response.ok) {
-            const error = await response.json().catch(() => ({}));
-            throw new Error(error.detail || `API error: ${response.status}`);
-        }
-
-        return response.json();
-    }
-
-    async healthCheck(): Promise<{ status: string; version: string }> {
-        return this.request('/health');
-    }
-
-    async createRun(data: RunCreateRequest): Promise<RunResponse> {
-        return this.request('/runs', {
-            method: 'POST',
-            body: JSON.stringify(data),
-        });
-    }
-
-    async listRuns(page = 1, perPage = 20): Promise<RunListResponse> {
-        return this.request(`/runs?page=${page}&per_page=${perPage}`);
-    }
-
-    async getRun(runId: string): Promise<RunResponse> {
-        return this.request(`/runs/${runId}`);
-    }
-
-    async getRunArtifacts(runId: string): Promise<RunArtifacts> {
-        return this.request(`/runs/${runId}/artifacts`);
-    }
-
-    async cancelRun(runId: string): Promise<{ status: string; run_id: string }> {
-        return this.request(`/runs/${runId}`, {
-            method: 'DELETE',
-        });
-    }
+export interface Run {
+  run_id: string;
+  feature_request: string;
+  repo_path: string;
+  status: RunStatus;
+  branch: string | null;
+  tests: "passed" | "failed" | "none" | null;
+  message: string | null;
+  created_at: string;
+  ended_at: string | null;
 }
 
-export const api = new ApiClient();
-export default api;
+export type Artifacts = Record<"plan" | "checklist" | "diff" | "test_log" | "summary", string | null>;
+
+export interface NewRun {
+  feature_request: string;
+  repo_path: string;
+  base_branch: string;
+  test_command: string;
+  model_profile: string;
+}
+
+export const isOver = (status: RunStatus) => ["completed", "failed", "cancelled"].includes(status);
+
+async function call<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(BASE + path, {
+      method,
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new Error("The DevFlow server is not answering. Start it with devflow-server.");
+  }
+  const answer = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(typeof answer.detail === "string" ? answer.detail : `The server answered ${response.status}.`);
+  }
+  return answer;
+}
+
+export const api = {
+  runs: () => call<{ runs: Run[]; total: number }>("/runs"),
+  run: (id: string) => call<Run>(`/runs/${encodeURIComponent(id)}`),
+  artifacts: (id: string) => call<Artifacts>(`/runs/${encodeURIComponent(id)}/artifacts`),
+  start: (run: NewRun) => call<Run>("/runs", "POST", run),
+  cancel: (id: string) => call<{ status: string }>(`/runs/${encodeURIComponent(id)}`, "DELETE"),
+};

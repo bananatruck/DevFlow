@@ -1,277 +1,137 @@
 "use client";
 
-import { useEffect, useState, use } from "react";
-import { useRouter } from "next/navigation";
+import { use, useEffect, useState } from "react";
+import { RunStatus } from "@/components/run-status";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import api, { RunResponse, RunArtifacts, RunStatus } from "@/lib/api";
+import { api, isOver, type Artifacts, type Run } from "@/lib/api";
 
-const statusColors: Record<RunStatus, string> = {
-    queued: "bg-yellow-500/10 text-yellow-500 border-yellow-500/20",
-    planning: "bg-blue-500/10 text-blue-500 border-blue-500/20",
-    checklist: "bg-blue-500/10 text-blue-500 border-blue-500/20",
-    executing: "bg-purple-500/10 text-purple-500 border-purple-500/20",
-    validating: "bg-orange-500/10 text-orange-500 border-orange-500/20",
-    summarizing: "bg-cyan-500/10 text-cyan-500 border-cyan-500/20",
-    completed: "bg-green-500/10 text-green-500 border-green-500/20",
-    failed: "bg-red-500/10 text-red-500 border-red-500/20",
-    cancelled: "bg-gray-500/10 text-gray-500 border-gray-500/20",
-};
+const STEPS = ["planning", "checklist", "executing", "validating", "summarizing"] as const;
+const STEP_NAMES = ["Plan", "Checklist", "Execute", "Validate", "Summary"];
+const TABS = { summary: "Summary", diff: "Patch", test_log: "Tests", plan: "Plan", checklist: "Checklist" } as const;
 
-const steps = ["planning", "checklist", "executing", "validating", "summarizing", "completed"];
-
-function StepTimeline({ currentStatus }: { currentStatus: RunStatus }) {
-    const currentIndex = steps.indexOf(currentStatus);
-
-    return (
-        <div className="flex items-center justify-between">
-            {steps.map((step, index) => {
-                const isCompleted = index < currentIndex || currentStatus === "completed";
-                const isCurrent = step === currentStatus;
-                const isFailed = currentStatus === "failed" && index === currentIndex;
-
-                return (
-                    <div key={step} className="flex items-center flex-1">
-                        <div className="relative flex flex-col items-center">
-                            <div
-                                className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-medium transition-all ${isFailed
-                                        ? "bg-red-500/20 text-red-500 border-2 border-red-500"
-                                        : isCompleted
-                                            ? "bg-green-500/20 text-green-500 border-2 border-green-500"
-                                            : isCurrent
-                                                ? "bg-primary/20 text-primary border-2 border-primary animate-pulse"
-                                                : "bg-muted text-muted-foreground border-2 border-muted"
-                                    }`}
-                            >
-                                {isCompleted ? (
-                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                                    </svg>
-                                ) : isFailed ? (
-                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                                    </svg>
-                                ) : (
-                                    index + 1
-                                )}
-                            </div>
-                            <span className="absolute -bottom-6 text-xs text-muted-foreground capitalize whitespace-nowrap">
-                                {step}
-                            </span>
-                        </div>
-                        {index < steps.length - 1 && (
-                            <div
-                                className={`flex-1 h-0.5 mx-2 transition-all ${index < currentIndex || currentStatus === "completed"
-                                        ? "bg-green-500"
-                                        : "bg-muted"
-                                    }`}
-                            />
-                        )}
-                    </div>
-                );
-            })}
-        </div>
-    );
+function Steps({ status }: { status: Run["status"] }) {
+  const shown = status === "repairing" ? "validating" : status;
+  const now = status === "completed" ? STEPS.length : STEPS.findIndex((step) => step === shown);
+  return (
+    <ol className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+      {STEP_NAMES.map((name, index) => (
+        <li
+          key={name}
+          aria-current={index === now ? "step" : undefined}
+          className={index < now ? "text-green-400" : index === now ? "font-semibold" : "text-muted-foreground"}
+        >
+          {index < now ? "✓ " : `${index + 1}. `}
+          {name}
+          {index === now && status === "repairing" && ", repairing"}
+        </li>
+      ))}
+    </ol>
+  );
 }
 
-function MarkdownViewer({ content, title }: { content: string | null; title: string }) {
-    if (!content) {
-        return (
-            <div className="flex items-center justify-center h-48 text-muted-foreground">
-                <p>No {title.toLowerCase()} available yet</p>
-            </div>
-        );
-    }
-
-    return (
-        <div className="prose prose-invert prose-sm max-w-none">
-            <pre className="whitespace-pre-wrap bg-muted/50 p-4 rounded-lg text-sm font-mono overflow-auto">
-                {content}
-            </pre>
-        </div>
-    );
+function lineLook(line: string) {
+  if (/^(\+\+\+|---|diff |index |new file|deleted file)/.test(line)) return "text-muted-foreground";
+  if (line.startsWith("+")) return "bg-green-500/10 text-green-400";
+  if (line.startsWith("-")) return "bg-red-500/10 text-red-400";
+  return line.startsWith("@@") ? "text-blue-400" : "";
 }
 
-function DiffViewer({ diff }: { diff: string | null }) {
-    if (!diff) {
-        return (
-            <div className="flex items-center justify-center h-48 text-muted-foreground">
-                <p>No diff available yet</p>
-            </div>
-        );
-    }
-
-    return (
-        <div className="overflow-auto max-h-[600px]">
-            <pre className="text-sm font-mono">
-                {diff.split("\n").map((line, i) => {
-                    let className = "px-4 py-0.5 block";
-                    if (line.startsWith("+") && !line.startsWith("+++")) {
-                        className += " bg-green-500/10 text-green-400";
-                    } else if (line.startsWith("-") && !line.startsWith("---")) {
-                        className += " bg-red-500/10 text-red-400";
-                    } else if (line.startsWith("@@")) {
-                        className += " bg-blue-500/10 text-blue-400";
-                    }
-                    return (
-                        <code key={i} className={className}>
-                            {line}
-                        </code>
-                    );
-                })}
-            </pre>
-        </div>
-    );
+function Text({ kind, content }: { kind: keyof typeof TABS; content: string | null }) {
+  if (!content) return <p className="text-muted-foreground">Nothing here.</p>;
+  if (kind !== "diff") return <pre className="overflow-x-auto text-sm whitespace-pre-wrap">{content}</pre>;
+  return (
+    <pre className="overflow-x-auto text-sm">
+      {content.split("\n").map((line, index) => (
+        <span key={index} className={`block px-2 ${lineLook(line)}`}>
+          {line || " "}
+        </span>
+      ))}
+    </pre>
+  );
 }
 
-export default function RunDetailPage({ params }: { params: Promise<{ id: string }> }) {
-    const { id } = use(params);
-    const router = useRouter();
-    const [run, setRun] = useState<RunResponse | null>(null);
-    const [artifacts, setArtifacts] = useState<RunArtifacts | null>(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
+export default function RunPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const [run, setRun] = useState<Run>();
+  const [artifacts, setArtifacts] = useState<Artifacts>();
+  const [error, setError] = useState("");
 
-    useEffect(() => {
-        async function fetchData() {
-            try {
-                const [runData, artifactsData] = await Promise.all([
-                    api.getRun(id),
-                    api.getRunArtifacts(id),
-                ]);
-                setRun(runData);
-                setArtifacts(artifactsData);
-            } catch (err) {
-                setError(err instanceof Error ? err.message : "Failed to fetch run");
-            } finally {
-                setLoading(false);
-            }
-        }
-
-        fetchData();
-
-        // Poll while run is in progress
-        const interval = setInterval(async () => {
-            try {
-                const runData = await api.getRun(id);
-                setRun(runData);
-
-                if (["completed", "failed", "cancelled"].includes(runData.status)) {
-                    const artifactsData = await api.getRunArtifacts(id);
-                    setArtifacts(artifactsData);
-                    clearInterval(interval);
-                }
-            } catch {
-                // Ignore polling errors
-            }
-        }, 3000);
-
-        return () => clearInterval(interval);
-    }, [id]);
-
-    if (loading) {
-        return (
-            <div className="container max-w-screen-xl py-8 px-4">
-                <div className="animate-pulse space-y-4">
-                    <div className="h-8 bg-muted rounded w-1/4" />
-                    <div className="h-4 bg-muted rounded w-1/2" />
-                    <div className="h-64 bg-muted rounded" />
-                </div>
-            </div>
-        );
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    let left = false;
+    async function follow() {
+      try {
+        const latest = await api.run(id);
+        const made = latest.status === "completed" ? await api.artifacts(id) : undefined;
+        if (left) return;
+        setRun(latest);
+        setArtifacts(made);
+        setError("");
+        if (isOver(latest.status)) return;
+      } catch (problem) {
+        if (left) return;
+        setError((problem as Error).message);
+      }
+      timer = setTimeout(follow, 1000);
     }
+    follow();
+    return () => {
+      left = true;
+      clearTimeout(timer);
+    };
+  }, [id]);
 
-    if (error || !run) {
-        return (
-            <div className="container max-w-screen-xl py-8 px-4">
-                <Card className="border-destructive">
-                    <CardContent className="py-8 text-center">
-                        <p className="text-destructive">{error || "Run not found"}</p>
-                        <Button variant="outline" className="mt-4" onClick={() => router.push("/")}>
-                            Back to Dashboard
-                        </Button>
-                    </CardContent>
-                </Card>
-            </div>
-        );
-    }
+  const problem = error && (
+    <p role="alert" className="text-destructive">
+      {error}
+    </p>
+  );
+  if (!run) return problem || <p className="text-muted-foreground">Loading</p>;
 
-    return (
-        <div className="container max-w-screen-xl py-8 px-4 space-y-8">
-            {/* Header */}
-            <div className="flex items-start justify-between">
-                <div>
-                    <div className="flex items-center gap-3">
-                        <Button variant="ghost" size="sm" onClick={() => router.push("/")}>
-                            <svg className="h-4 w-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                            </svg>
-                            Back
-                        </Button>
-                        <h1 className="text-2xl font-bold font-mono">{run.run_id.slice(0, 8)}</h1>
-                        <Badge variant="outline" className={statusColors[run.status]}>
-                            {run.status}
-                        </Badge>
-                    </div>
-                    <p className="text-muted-foreground mt-1 ml-16">
-                        Created {new Date(run.created_at).toLocaleString()}
-                    </p>
-                </div>
-                {["queued", "planning", "executing"].includes(run.status) && (
-                    <Button
-                        variant="destructive"
-                        size="sm"
-                        onClick={async () => {
-                            await api.cancelRun(run.run_id);
-                            const updated = await api.getRun(run.run_id);
-                            setRun(updated);
-                        }}
-                    >
-                        Cancel Run
-                    </Button>
-                )}
-            </div>
-
-            {/* Timeline */}
-            <Card>
-                <CardHeader>
-                    <CardTitle className="text-base">Progress</CardTitle>
-                </CardHeader>
-                <CardContent className="pb-12">
-                    <StepTimeline currentStatus={run.status} />
-                </CardContent>
-            </Card>
-
-            {/* Artifacts */}
-            <Card>
-                <CardHeader>
-                    <CardTitle className="text-base">Artifacts</CardTitle>
-                </CardHeader>
-                <CardContent>
-                    <Tabs defaultValue="plan">
-                        <TabsList className="mb-4">
-                            <TabsTrigger value="plan">Plan</TabsTrigger>
-                            <TabsTrigger value="checklist">Checklist</TabsTrigger>
-                            <TabsTrigger value="summary">Summary</TabsTrigger>
-                            <TabsTrigger value="diff">Diff</TabsTrigger>
-                        </TabsList>
-                        <TabsContent value="plan">
-                            <MarkdownViewer content={artifacts?.plan_markdown ?? null} title="Plan" />
-                        </TabsContent>
-                        <TabsContent value="checklist">
-                            <MarkdownViewer content={artifacts?.checklist_markdown ?? null} title="Checklist" />
-                        </TabsContent>
-                        <TabsContent value="summary">
-                            <MarkdownViewer content={artifacts?.summary_markdown ?? null} title="Summary" />
-                        </TabsContent>
-                        <TabsContent value="diff">
-                            <DiffViewer diff={artifacts?.diff ?? null} />
-                        </TabsContent>
-                    </Tabs>
-                </CardContent>
-            </Card>
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-2">
+          <h1 className="text-2xl font-bold">{run.feature_request}</h1>
+          <RunStatus run={run} />
+          <p className="text-sm break-all text-muted-foreground">{run.repo_path}</p>
         </div>
-    );
+        {!isOver(run.status) && (
+          <Button variant="outline" onClick={() => api.cancel(id).catch((e: Error) => setError(e.message))}>
+            Cancel run
+          </Button>
+        )}
+      </div>
+      {!["failed", "cancelled"].includes(run.status) && <Steps status={run.status} />}
+      {problem}
+      {run.message && (
+        <p role="alert" className="text-destructive">
+          {run.message}
+        </p>
+      )}
+      {run.status === "cancelled" && <p>Cancelled. The repository is as it was.</p>}
+      {run.branch && (
+        <p>
+          Branch <code className="rounded bg-muted px-1.5 py-0.5 text-sm break-all">{run.branch}</code>
+        </p>
+      )}
+      {artifacts && (
+        <Tabs defaultValue="summary">
+          <TabsList className="h-auto flex-wrap">
+            {Object.entries(TABS).map(([kind, name]) => (
+              <TabsTrigger key={kind} value={kind}>
+                {name}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          {(Object.keys(TABS) as (keyof typeof TABS)[]).map((kind) => (
+            <TabsContent key={kind} value={kind} className="rounded-lg border bg-card p-4">
+              <Text kind={kind} content={artifacts[kind]} />
+            </TabsContent>
+          ))}
+        </Tabs>
+      )}
+    </div>
+  );
 }

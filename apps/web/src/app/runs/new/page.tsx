@@ -1,193 +1,94 @@
 "use client";
 
-import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import api from "@/lib/api";
+import { Textarea } from "@/components/ui/textarea";
+import { api } from "@/lib/api";
+
+function Field({ id, label, hint, children }: { id: string; label: string; hint: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-2">
+      <label htmlFor={id} className="text-sm font-medium">
+        {label}
+      </label>
+      {children}
+      <p id={`${id}-hint`} className="text-sm text-muted-foreground">
+        {hint}
+      </p>
+    </div>
+  );
+}
 
 export default function NewRunPage() {
-    const router = useRouter();
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+  const router = useRouter();
+  const [profile, setProfile] = useState("default");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
-    const [formData, setFormData] = useState({
-        feature_request: "",
-        repo_path: "",
-        base_branch: "main",
-        model_profile: "default",
-    });
+  async function start(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const text = (name: string) => String(form.get(name) ?? "").trim();
+    setBusy(true);
+    setError("");
+    try {
+      const run = await api.start({
+        feature_request: text("feature_request"),
+        repo_path: text("repo_path"),
+        base_branch: text("base_branch"),
+        test_command: text("test_command"),
+        model_profile: profile,
+      });
+      router.push(`/runs/${run.run_id}`);
+    } catch (problem) {
+      setError((problem as Error).message);
+      setBusy(false);
+    }
+  }
 
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setLoading(true);
-        setError(null);
-
-        try {
-            const run = await api.createRun(formData);
-            router.push(`/runs/${run.run_id}`);
-        } catch (err) {
-            setError(err instanceof Error ? err.message : "Failed to create run");
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    return (
-        <div className="container max-w-screen-md py-8 px-4">
-            <div className="mb-8">
-                <h1 className="text-3xl font-bold tracking-tight">Create New Run</h1>
-                <p className="text-muted-foreground mt-1">
-                    Start a new DevFlow agent run to implement a feature
-                </p>
-            </div>
-
-            <Card>
-                <CardHeader>
-                    <CardTitle>Feature Request</CardTitle>
-                    <CardDescription>
-                        Describe the feature or change you want the agent to implement
-                    </CardDescription>
-                </CardHeader>
-                <CardContent>
-                    <form onSubmit={handleSubmit} className="space-y-6">
-                        <div className="space-y-2">
-                            <label className="text-sm font-medium" htmlFor="feature_request">
-                                Description
-                            </label>
-                            <Textarea
-                                id="feature_request"
-                                placeholder="Add retry limit to webhook processor..."
-                                rows={4}
-                                value={formData.feature_request}
-                                onChange={(e) =>
-                                    setFormData({ ...formData, feature_request: e.target.value })
-                                }
-                                required
-                                className="resize-none"
-                            />
-                            <p className="text-xs text-muted-foreground">
-                                Be specific about what you want to achieve. Include any constraints or requirements.
-                            </p>
-                        </div>
-
-                        <div className="space-y-2">
-                            <label className="text-sm font-medium" htmlFor="repo_path">
-                                Repository Path
-                            </label>
-                            <Input
-                                id="repo_path"
-                                placeholder="/home/user/projects/my-app"
-                                value={formData.repo_path}
-                                onChange={(e) =>
-                                    setFormData({ ...formData, repo_path: e.target.value })
-                                }
-                                required
-                            />
-                            <p className="text-xs text-muted-foreground">
-                                Local path to the repository where changes will be made
-                            </p>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-4">
-                            <div className="space-y-2">
-                                <label className="text-sm font-medium" htmlFor="base_branch">
-                                    Base Branch
-                                </label>
-                                <Input
-                                    id="base_branch"
-                                    placeholder="main"
-                                    value={formData.base_branch}
-                                    onChange={(e) =>
-                                        setFormData({ ...formData, base_branch: e.target.value })
-                                    }
-                                />
-                            </div>
-
-                            <div className="space-y-2">
-                                <label className="text-sm font-medium">Model Profile</label>
-                                <Select
-                                    value={formData.model_profile}
-                                    onValueChange={(value) =>
-                                        setFormData({ ...formData, model_profile: value })
-                                    }
-                                >
-                                    <SelectTrigger>
-                                        <SelectValue placeholder="Select profile" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="default">Default (Balanced)</SelectItem>
-                                        <SelectItem value="fast">Fast (DeepSeek Chat)</SelectItem>
-                                        <SelectItem value="quality">Quality (Reasoner)</SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                        </div>
-
-                        {error && (
-                            <div className="p-3 text-sm bg-destructive/10 text-destructive rounded-lg">
-                                {error}
-                            </div>
-                        )}
-
-                        <div className="flex gap-3">
-                            <Button type="submit" disabled={loading} className="flex-1">
-                                {loading ? (
-                                    <>
-                                        <svg
-                                            className="animate-spin h-4 w-4 mr-2"
-                                            fill="none"
-                                            viewBox="0 0 24 24"
-                                        >
-                                            <circle
-                                                className="opacity-25"
-                                                cx="12"
-                                                cy="12"
-                                                r="10"
-                                                stroke="currentColor"
-                                                strokeWidth="4"
-                                            />
-                                            <path
-                                                className="opacity-75"
-                                                fill="currentColor"
-                                                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                                            />
-                                        </svg>
-                                        Creating Run...
-                                    </>
-                                ) : (
-                                    <>
-                                        <svg
-                                            className="h-4 w-4 mr-2"
-                                            fill="none"
-                                            stroke="currentColor"
-                                            viewBox="0 0 24 24"
-                                        >
-                                            <path
-                                                strokeLinecap="round"
-                                                strokeLinejoin="round"
-                                                strokeWidth={2}
-                                                d="M13 10V3L4 14h7v7l9-11h-7z"
-                                            />
-                                        </svg>
-                                        Start Run
-                                    </>
-                                )}
-                            </Button>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => router.push("/")}
-                            >
-                                Cancel
-                            </Button>
-                        </div>
-                    </form>
-                </CardContent>
-            </Card>
-        </div>
-    );
+  return (
+    <form onSubmit={start} className="max-w-2xl space-y-6">
+      <h1 className="text-2xl font-bold">New run</h1>
+      <Field id="feature_request" label="What should change?" hint="One feature or fix, in plain words.">
+        <Textarea id="feature_request" name="feature_request" rows={4} required aria-describedby="feature_request-hint" />
+      </Field>
+      <Field id="repo_path" label="Repository folder" hint="A git repository on this computer. Your checkout is not touched.">
+        <Input id="repo_path" name="repo_path" placeholder="~/code/my-app" required aria-describedby="repo_path-hint" />
+      </Field>
+      <div className="grid gap-6 sm:grid-cols-2">
+        <Field id="base_branch" label="Start from" hint="A branch. Empty means the one you are on.">
+          <Input id="base_branch" name="base_branch" aria-describedby="base_branch-hint" />
+        </Field>
+        <Field id="test_command" label="Test command" hint="Empty means pytest, if there are Python tests.">
+          <Input id="test_command" name="test_command" placeholder="npm test" aria-describedby="test_command-hint" />
+        </Field>
+      </div>
+      <Field id="model_profile" label="Models" hint="The mix plans with the fast model and writes code with the strong one.">
+        <Select value={profile} onValueChange={setProfile}>
+          <SelectTrigger id="model_profile" className="w-full" aria-describedby="model_profile-hint">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="default">Mix of both</SelectItem>
+            <SelectItem value="fast">Fast model only</SelectItem>
+            <SelectItem value="quality">Strong model only</SelectItem>
+          </SelectContent>
+        </Select>
+      </Field>
+      <p className="text-sm text-muted-foreground">
+        Parts of the repository are sent to the model provider. The code it writes is run by your tests, on this computer.
+      </p>
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      )}
+      <Button type="submit" disabled={busy}>
+        {busy ? "Starting" : "Start run"}
+      </Button>
+    </form>
+  );
 }

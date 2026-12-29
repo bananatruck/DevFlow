@@ -87,3 +87,18 @@ def test_the_command_line_reports_a_failure(tmp_path, model, monkeypatch, capsys
     monkeypatch.setattr("src.cli.make_router", lambda profile: model().router(profile))
     assert cli(["x", "--repo", str(tmp_path)]) == 1
     assert "not a git repository" in capsys.readouterr().err
+
+
+def test_the_demo_needs_no_key_and_shows_a_repair(monkeypatch, capsys, tmp_path):
+    for name in ("DEEPSEEK_API_KEY", "KIMI_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    assert cli(["--demo"]) == 0
+    out = capsys.readouterr().out
+    assert "fixed answers" in out
+    assert "· repairing" in out and "Tests: passed." in out
+
+
+def test_the_command_line_needs_a_request(capsys):
+    with pytest.raises(SystemExit):
+        cli([])
