@@ -1,79 +1,305 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="DevFlow is an AI-powered developer workflow agent that turns feature requests into working, PR-ready code.">
-    <meta name="theme-color" content="#070609">
-    <title>DevFlow — From request to PR-ready code</title>
-    <link rel="stylesheet" href="styles.css">
-  </head>
-  <body>
-    <a class="skip-link" href="#main">Skip to content</a>
-    <header>
-      <a class="brand" href="#top" aria-label="DevFlow home"><span class="logo">D<span>F</span></span>DevFlow</a>
-      <nav aria-label="Primary navigation"><a href="#workflow">Workflow</a><a href="#capabilities">Capabilities</a><a href="#architecture">Architecture</a></nav>
-      <a class="repo-link" href="https://github.com/bananatruck/DevFlow">GitHub <span aria-hidden="true">↗</span></a>
-    </header>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DevFlow: a feature request in, a tested patch out</title>
+<meta name="description" content="An open source AI coding agent for your own git repository. It works in a separate worktree, runs your tests, repairs failures and leaves a branch to read. Built with LangGraph, for DeepSeek or Kimi.">
+<link rel="canonical" href="https://bananatruck.github.io/DevFlow/">
+<meta name="theme-color" content="#a3105a">
+<meta property="og:type" content="website">
+<meta property="og:title" content="DevFlow: a feature request in, a tested patch out">
+<meta property="og:description" content="It works on its own branch, runs your tests and hands you the patch. See a real run where a test catches the mistake.">
+<meta property="og:url" content="https://bananatruck.github.io/DevFlow/">
+<meta property="og:image" content="https://bananatruck.github.io/DevFlow/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="DevFlow. A feature request in, a tested patch out. A branch line leaves the main line, fails a test, is repaired and ends in one commit.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="DevFlow: a feature request in, a tested patch out">
+<meta name="twitter:description" content="It works on its own branch, runs your tests and hands you the patch.">
+<meta name="twitter:image" content="https://bananatruck.github.io/DevFlow/og.png">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/overpass-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "DevFlow",
+  "description": "Give it a feature request and a git repository. It gives back a branch, a patch and a test result.",
+  "url": "https://bananatruck.github.io/DevFlow/",
+  "image": "https://bananatruck.github.io/DevFlow/og.png",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Linux",
+  "license": "https://github.com/bananatruck/DevFlow/blob/main/LICENSE",
+  "sameAs": "https://github.com/bananatruck/DevFlow",
+  "author": { "@type": "Person", "name": "Keshav Jindal", "url": "https://github.com/bananatruck" },
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
 
-    <main id="main">
-      <section class="hero" id="top">
-        <div class="hero-main">
-          <p class="kicker"><span></span> Developer workflow automation</p>
-          <h1>Turn a feature request into <em>PR-ready code.</em></h1>
-          <p class="lede">DevFlow analyzes a repository, creates an executable plan, writes and validates code, then packages the result into a reviewable summary.</p>
-          <div class="actions"><a class="button primary" href="https://github.com/bananatruck/DevFlow">Explore DevFlow <span>↗</span></a><a class="button secondary" href="#workflow">View the workflow <span>↓</span></a></div>
-          <div class="signal-row"><span><b>5</b> workflow stages</span><span><b>2</b> model providers</span><span><b>1</b> reviewable outcome</span></div>
+<div class="top">
+  <header class="wrap bar">
+    <a class="name" href="./">DevFlow</a>
+    <nav aria-label="On this page">
+      <a href="#run">The run</a>
+      <a href="#try">Try it</a>
+      <a href="#limits">Limits</a>
+      <a href="https://github.com/bananatruck/DevFlow">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="wrap hero">
+    <div class="pitch">
+      <h1><span>A feature request in.</span> <span>A tested patch out.</span></h1>
+      <p class="lede">For a small change in a git repository that has tests. DevFlow writes it on a new branch, runs your tests and hands you the patch to read. Your checkout stays as it is.</p>
+      <p class="actions">
+        <a class="button" href="#try">Run the demo without a key</a>
+        <a href="#run">Read a whole run</a>
+      </p>
+      <p class="warn">It has not been run with a live model yet. It runs model-written code on your computer, and it is not a sandbox.</p>
+    </div>
+
+    <figure class="ticket">
+      <div class="ticket-body">
+        <p class="request"><span>Request</span> Try a failed delivery again, at most three times in all</p>
+        <p class="stamp fail">The first patch failed its own test</p>
+        <pre>&gt;       assert len(calls) == 3
+<b>E       AssertionError: assert 2 == 3</b></pre>
+        <p><code>range(1, attempts)</code> runs twice, not three times.</p>
+        <pre class="diff"><span class="del">-    for _ in range(1, attempts):</span><span class="add">+    for _ in range(attempts):</span></pre>
+        <p class="stamp pass">4 passed</p>
+      </div>
+      <figcaption>The model's answers in this run are fixed. The branch, tests, repair and commit are real.</figcaption>
+    </figure>
+  </div>
+</div>
+
+<main id="main">
+  <section class="wrap" id="run" aria-labelledby="run-title">
+    <h2 id="run-title">One run, start to commit</h2>
+    <p class="intro">This is <code>devflow --demo</code>. The black line is your branch. The magenta line is the one DevFlow adds, in a separate git worktree. Test output is cut to the lines that matter.</p>
+
+    <ol class="route">
+      <li class="fork">
+        <svg class="bend" viewBox="0 0 38 48" preserveAspectRatio="none" aria-hidden="true"><path d="M3 0 C3 26 35 20 35 48"/></svg>
+        <div class="about">
+          <h3>Your repository</h3>
+          <p>A webhook sender that tries once. DevFlow runs its tests before it changes anything.</p>
         </div>
-
-        <aside class="release-notes" aria-label="DevFlow principles">
-          <p class="aside-title"><i></i> System principles</p>
-          <a href="#workflow"><strong>Plan before execution</strong><span>01</span></a>
-          <a href="#capabilities"><strong>Validate every change</strong><span>02</span></a>
-          <a href="#architecture"><strong>Keep artifacts reviewable</strong><span>03</span></a>
-        </aside>
-
-        <div class="terminal" aria-label="Example DevFlow run">
-          <div class="terminal-bar"><span></span><span></span><span></span><small>devflow — run_8ac21f</small><b>● live</b></div>
-          <div class="terminal-body">
-            <p><i>$</i> devflow run <strong>"add team invitations"</strong></p>
-            <p class="muted">┌ inspecting repository</p>
-            <p><span class="done">✓</span> plan <small>12 files mapped · 4 steps</small></p>
-            <p><span class="done">✓</span> checklist <small>guardrails attached</small></p>
-            <p><span class="active">◆</span> execute <small>implementing invitation service</small></p>
-            <p class="muted">│  apps/api/src/invitations.py&nbsp;&nbsp; +84</p>
-            <p class="muted">│  apps/web/src/invite-form.tsx +61</p>
-            <p><span class="queued">○</span> validate <small>tests queued</small></p>
-            <p><span class="queued">○</span> summary <small>waiting</small></p>
-          </div>
-          <div class="terminal-foot"><span>DeepSeek primary</span><span>isolated tools</span><span>auto-retry enabled</span></div>
+        <div class="evidence">
+          <pre>def deliver(send, event):
+    """Send one event. True when the other side took it."""
+    return send(event) == 200</pre>
+          <pre>2 passed</pre>
         </div>
-      </section>
+      </li>
 
-      <section class="workflow" id="workflow">
-        <div class="section-head"><p class="kicker"><span></span> One bounded loop</p><h2>From intent to implementation, with evidence at every step.</h2></div>
-        <ol class="steps">
-          <li><span>01</span><div><b>Plan</b><small>Map the repository and reason about the request.</small></div><i>→</i></li>
-          <li><span>02</span><div><b>Checklist</b><small>Break the plan into explicit, verifiable tasks.</small></div><i>→</i></li>
-          <li><span>03</span><div><b>Execute</b><small>Edit code through bounded repository tools.</small></div><i>→</i></li>
-          <li><span>04</span><div><b>Validate</b><small>Run tests and repair failures automatically.</small></div><i>→</i></li>
-          <li><span>05</span><div><b>Summary</b><small>Produce a clear, PR-ready change record.</small></div></li>
-        </ol>
-      </section>
+      <li>
+        <div class="about">
+          <h3>Planning</h3>
+          <p>The model says what it will change, and what could go wrong.</p>
+        </div>
+        <div class="evidence">
+          <dl class="sheet">
+            <dt>Problem</dt><dd>deliver() sends an event once. When that fails, the event is lost.</dd>
+            <dt>Approach</dt><dd>Loop up to three times in deliver() and stop at the first success.</dd>
+            <dt>Risk</dt><dd>There is no pause between attempts.</dd>
+          </dl>
+        </div>
+      </li>
 
-      <section class="capabilities" id="capabilities">
-        <article class="feature feature-purple"><span class="num">01</span><div><p>Model routing</p><h3>Use the right reasoning engine for the task.</h3><p class="body-copy">A provider layer routes between DeepSeek and Kimi while keeping the agent workflow independent of any single model.</p></div><div class="router-card"><span>incoming task</span><b>LLM Router</b><i>DeepSeek</i><i>Kimi fallback</i></div></article>
-        <article class="feature"><span class="num">02</span><div><p>Repository intelligence</p><h3>Understand structure before changing it.</h3><p class="body-copy">Repository maps, AST-aware parsing, Git operations, and sandboxed execution give the agent focused context and bounded tools.</p></div><div class="tree-card"><p>repo/</p><p>├── <b>apps/api</b> <span>mapped</span></p><p>├── <b>apps/web</b> <span>mapped</span></p><p>└── <b>tests</b> <span>12 found</span></p></div></article>
-        <article class="feature"><span class="num">03</span><div><p>Repair loop</p><h3>Test failures become the next input.</h3><p class="body-copy">Validation results feed a bounded retry cycle so fixes are based on concrete feedback, not silent guesswork.</p></div><div class="loop" aria-hidden="true"><span>write</span><span>test</span><span>repair</span><b>↻</b></div></article>
-      </section>
+      <li>
+        <div class="about">
+          <h3>Checklist</h3>
+          <p>The plan becomes one step for each file.</p>
+        </div>
+        <div class="evidence">
+          <pre>modify deliver.py: Try up to three times
+modify test_deliver.py: Cover the third attempt and the limit</pre>
+        </div>
+      </li>
 
-      <section class="architecture" id="architecture">
-        <div><p class="kicker"><span></span> Full-stack workspace</p><h2>Built for observable, repeatable agent runs.</h2><p>A Next.js dashboard tracks run progress and artifacts while a FastAPI service orchestrates the LangGraph workflow, model adapters, tools, and PostgreSQL persistence.</p><a href="https://github.com/bananatruck/DevFlow#%EF%B8%8F-architecture">Read the architecture <span>↗</span></a></div>
-        <div class="stack" aria-label="DevFlow architecture diagram"><section><small>Interface</small><b>Next.js dashboard</b><span>runs · artifacts · diffs</span></section><i>HTTP / polling</i><section><small>Orchestration</small><b>FastAPI + LangGraph</b><span>plan · execute · validate</span></section><i>structured state</i><section class="split"><b>LLM adapters</b><b>Repository tools</b><b>PostgreSQL</b></section></div>
-      </section>
+      <li>
+        <div class="about">
+          <h3>Executing</h3>
+          <p>It writes the code, with a mistake in it, and two new tests.</p>
+        </div>
+        <div class="evidence">
+          <pre>def deliver(send, event, attempts=3):
+    """Send one event, trying again when it fails. True when the other side took it."""
+    <mark>for _ in range(1, attempts):</mark>
+        if send(event) == 200:
+            return True
+    return False</pre>
+          <pre>def test_the_third_attempt_can_still_succeed():
+    answers = iter([500, 500, 200])
+    assert deliver(lambda event: next(answers), {"id": 1})
 
-      <section class="cta"><p class="kicker"><span></span> Open source · MIT</p><h2>Move from prompting to a workflow you can inspect.</h2><a class="button light" href="https://github.com/bananatruck/DevFlow">View DevFlow on GitHub <span>↗</span></a></section>
-    </main>
-    <footer><a class="brand" href="#top"><span class="logo">D<span>F</span></span>DevFlow</a><p>AI-powered developer workflow automation.</p><a href="https://github.com/bananatruck/DevFlow">Source ↗</a></footer>
-  </body>
+
+def test_it_stops_after_three_attempts():
+    calls = []
+    assert not deliver(lambda event: calls.append(event) or 500, {"id": 1})
+    assert len(calls) == 3</pre>
+        </div>
+      </li>
+
+      <li class="failed">
+        <div class="about">
+          <h3>Validating: two tests fail</h3>
+          <p>Your tests run. The output goes back to the model.</p>
+        </div>
+        <div class="evidence">
+          <pre>..FF
+    def test_it_stops_after_three_attempts():
+        calls = []
+        assert not deliver(lambda event: calls.append(event) or 500, {"id": 1})
+&gt;       assert len(calls) == 3
+<b>E       AssertionError: assert 2 == 3</b>
+test_deliver.py:20: AssertionError
+FAILED test_deliver.py::test_the_third_attempt_can_still_succeed
+FAILED test_deliver.py::test_it_stops_after_three_attempts
+<b>2 failed, 2 passed</b></pre>
+        </div>
+      </li>
+
+      <li>
+        <div class="about">
+          <h3>Repairing</h3>
+          <p>One corrected file comes back. A run gets two tries at most.</p>
+        </div>
+        <div class="evidence">
+          <pre class="diff"><span class="del">-    for _ in range(1, attempts):</span><span class="add">+    for _ in range(attempts):</span></pre>
+        </div>
+      </li>
+
+      <li class="passed">
+        <div class="about">
+          <h3>Validating again: all pass</h3>
+          <p>The same tests, on the repaired code.</p>
+        </div>
+        <div class="evidence">
+          <pre>....
+<b class="ok">4 passed</b></pre>
+        </div>
+      </li>
+
+      <li class="end">
+        <div class="about">
+          <h3>Summarizing, then one commit</h3>
+          <p>The model writes the words. The test line comes from the run, so the model cannot make it up. Nothing is pushed.</p>
+        </div>
+        <div class="evidence">
+          <pre># Retry failed deliveries
+
+deliver() now tries an event up to three times and stops at the first success.
+
+<b class="ok">Tests: passed.</b>
+
+## How to check
+- Run pytest
+
+## Look out for
+- Attempts follow each other without a pause.
+
+Branch: devflow/try-a-failed-delivery-again-at-most-thre-d8263d</pre>
+        </div>
+      </li>
+    </ol>
+
+    <div class="result">
+      <h3>The patch you read</h3>
+      <p>Your branch has no new commit. This is what the new branch changes in <code>deliver.py</code>.</p>
+      <pre class="diff"><span>@@ -1,6 +1,9 @@</span><span> """Sends webhook events."""</span><span> </span><span> </span><span class="del">-def deliver(send, event):</span><span class="del">-    """Send one event. True when the other side took it."""</span><span class="del">-    return send(event) == 200</span><span class="add">+def deliver(send, event, attempts=3):</span><span class="add">+    """Send one event, trying again when it fails. True when the other side took it."""</span><span class="add">+    for _ in range(attempts):</span><span class="add">+        if send(event) == 200:</span><span class="add">+            return True</span><span class="add">+    return False</span></pre>
+      <details>
+        <summary>Show the changes to test_deliver.py</summary>
+        <pre class="diff"><span>@@ -7,3 +7,14 @@ def test_a_good_delivery():</span><span> </span><span> def test_a_refused_delivery():</span><span>     assert not deliver(lambda event: 500, {"id": 1})</span><span class="add">+</span><span class="add">+</span><span class="add">+def test_the_third_attempt_can_still_succeed():</span><span class="add">+    answers = iter([500, 500, 200])</span><span class="add">+    assert deliver(lambda event: next(answers), {"id": 1})</span><span class="add">+</span><span class="add">+</span><span class="add">+def test_it_stops_after_three_attempts():</span><span class="add">+    calls = []</span><span class="add">+    assert not deliver(lambda event: calls.append(event) or 500, {"id": 1})</span><span class="add">+    assert len(calls) == 3</span></pre>
+      </details>
+    </div>
+  </section>
+
+  <section class="try" id="try" aria-labelledby="try-title">
+    <div class="wrap two">
+      <div>
+        <h2 id="try-title">Run the demo without a key</h2>
+        <p>You need Python 3.12 or newer and git. The demo makes a small repository in a temporary folder and runs the loop on it.</p>
+        <pre>git clone https://github.com/bananatruck/DevFlow.git
+cd DevFlow
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -e apps/api
+devflow --demo</pre>
+      </div>
+      <div>
+        <h3>Then on your own code</h3>
+        <p>Copy the settings file and add <code>DEEPSEEK_API_KEY</code> or <code>KIMI_API_KEY</code>. You pay that provider.</p>
+        <pre>cp .env.example .env
+devflow "Add a retry limit to the webhook sender" --repo ~/code/my-app</pre>
+        <dl class="options">
+          <dt><code>--base next</code></dt><dd>Start from this branch, not the one you are on</dd>
+          <dt><code>--test "npm test"</code></dt><dd>How to run the tests. Without it, pytest runs if there are Python tests</dd>
+          <dt><code>--profile fast</code></dt><dd>Use the cheaper model for everything. <code>quality</code> uses the stronger one</dd>
+          <dt><code>--patch out.patch</code></dt><dd>Write the patch to a file as well</dd>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap" aria-labelledby="does-title">
+    <h2 id="does-title">What it does to your repository</h2>
+    <div class="two">
+      <ul>
+        <li>It works in a separate <a href="https://git-scm.com/docs/git-worktree">worktree</a>. Your files, branch and uncommitted changes stay as they are.</li>
+        <li>A finished run adds one branch, <code>devflow/...</code>, with one commit. It never pushes.</li>
+        <li>A run that fails or is cancelled leaves nothing.</li>
+      </ul>
+      <ul>
+        <li>If the tests already failed before the change, the summary says so.</li>
+        <li>If there are no tests, it says that none were run.</li>
+        <li>With two keys, the second model is asked if the first fails.</li>
+        <li>The loop is a <a href="https://github.com/langchain-ai/langgraph">LangGraph</a> graph with six steps, in <a href="https://github.com/bananatruck/DevFlow/blob/main/apps/api/src/agent/workflow.py">workflow.py</a>.</li>
+      </ul>
+    </div>
+    <figure class="shot">
+      <img src="dashboard.png" width="1080" height="720" loading="lazy" alt="The DevFlow dashboard showing a completed run with tests passed. The Patch tab shows deliver() changed to try up to three times.">
+      <figcaption>There is also a local dashboard, to start a run, watch it, cancel it and read the patch. It needs Node 22. <a href="https://github.com/bananatruck/DevFlow#dashboard">How to start it</a>. Shown: another run of the demo.</figcaption>
+    </figure>
+  </section>
+
+  <section class="wrap limits" id="limits" aria-labelledby="limits-title">
+    <h2 id="limits-title">Before you use it</h2>
+    <div class="two">
+      <div>
+        <h3>Risks</h3>
+        <ul>
+          <li><strong>It runs code that a model wrote.</strong> Your tests run on your computer with your rights. There is a time limit, and your keys are kept out of their environment, but it is not a sandbox. Use it on code you could run anyway.</li>
+          <li><strong>It sends code out.</strong> File names, function and class names, the files it changes and test output go to DeepSeek or Kimi. The <a href="privacy.html">privacy page</a> has the details.</li>
+          <li><strong>The dashboard has no login.</strong> The server answers only to this computer. Do not put it on a network.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Limits</h3>
+        <ul>
+          <li>It has not been run with a live model. The tests and the demo use fixed answers, so there are no results on real repositories.</li>
+          <li>Python projects come first. Others need a test command that works in a fresh checkout, without <code>node_modules</code> or other untracked files.</li>
+          <li>One file per step, at most 20 steps, no file above 200 KB.</li>
+          <li>It is not hosted, because it needs your repository.</li>
+          <li>It is not tested on Windows.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><a href="https://github.com/bananatruck/DevFlow">Source</a> <a href="https://github.com/bananatruck/DevFlow/blob/main/LICENSE">MIT license</a> <a href="https://github.com/bananatruck/DevFlow/issues">Report a problem</a> <a href="privacy.html">Privacy</a></p>
+    <p>This site sets no cookies. Fonts: Overpass and Overpass Mono, under the <a href="fonts/OFL-overpass.txt">SIL Open Font License</a> (<a href="fonts/OFL-overpass-mono.txt">mono</a>).</p>
+  </div>
+</footer>
+</body>
 </html>

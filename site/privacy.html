@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy: DevFlow</title>
+<meta name="description" content="What the DevFlow website and the DevFlow program store and send.">
+<link rel="canonical" href="https://bananatruck.github.io/DevFlow/privacy.html">
+<meta name="theme-color" content="#a3105a">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="top">
+  <header class="wrap bar">
+    <a class="name" href="./">DevFlow</a>
+    <nav aria-label="Site"><a href="https://github.com/bananatruck/DevFlow">GitHub</a></nav>
+  </header>
+</div>
+<main id="main" class="wrap prose">
+  <h1>Privacy</h1>
+
+  <h2>This website</h2>
+  <p>This site sets no cookies and uses no browser storage. It runs no scripts, has no forms and no analytics. Its pages, fonts and images all come from bananatruck.github.io.</p>
+  <p>It is hosted on GitHub Pages. GitHub receives your IP address when you visit and may log it. See the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</a>. Links to other sites follow their own rules.</p>
+
+  <h2>The program on your computer</h2>
+  <p>When you run DevFlow with your own key, it sends your request, file names, the names of functions and classes, the files it changes and test output to the provider you chose: api.deepseek.com or api.moonshot.ai. With two keys, the second provider is asked if the first fails. Their terms decide what they keep.</p>
+  <p>The demo uses fixed answers and calls no model.</p>
+  <p>Runs started from the dashboard are kept in <code>devflow.db</code> in the DevFlow folder. Delete the file to delete them. The command line does not save them there. A finished run also leaves a <code>devflow/...</code> branch in your repository, which you can delete with git.</p>
+  <p>The dashboard sets no cookies and uses no browser storage. Its framework, Next.js, sends its own anonymous usage data while you develop. Set <code>NEXT_TELEMETRY_DISABLED=1</code> to stop that.</p>
+
+  <h2>Questions</h2>
+  <p>Open an issue on <a href="https://github.com/bananatruck/DevFlow/issues">GitHub</a>. Issues are public, so leave private details out.</p>
+  <p><a href="./">Back to DevFlow</a></p>
+</main>
+</body>
+</html>
