@@ -1,83 +1,46 @@
-"""FastAPI application entry point."""
-
-from __future__ import annotations
+"""The local server behind the dashboard."""
 
 import logging
 from contextlib import asynccontextmanager
 
+import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from src import __version__
+from src.api.routes import close_unfinished, router
 from src.config import get_settings
-from src.database.session import init_db, close_db
-from src.api.routes import router
+from src.database import session
 
-
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-)
-logger = logging.getLogger(__name__)
-
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 settings = get_settings()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Application lifespan handler."""
-    # Startup
-    logger.info(f"Starting {settings.app_name} v{settings.app_version}")
-    
-    # Initialize database
-    if settings.environment == "development":
-        await init_db()
-        logger.info("Database initialized")
-    
+    await session.connect(settings.database_url)
+    await close_unfinished()
     yield
-    
-    # Shutdown
-    logger.info("Shutting down...")
-    await close_db()
+    await session.close()
 
 
-# Create FastAPI application
-app = FastAPI(
-    title=settings.app_name,
-    version=settings.app_version,
-    description="DevFlow Agent API - Developer workflow automation",
-    lifespan=lifespan,
-)
-
-# Configure CORS
+app = FastAPI(title="DevFlow", version=__version__, lifespan=lifespan)
+# There is no login and a run executes code, so no other website may reach this server,
+# neither from a page nor through a domain name that points here.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=[settings.web_origin],
+    allow_methods=["GET", "POST", "DELETE"],
+    allow_headers=["Content-Type"],
 )
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+app.include_router(router)
 
-# Include routes
-app.include_router(router, prefix="/api")
 
-
-@app.get("/")
-async def root():
-    """Root endpoint."""
-    return {
-        "name": settings.app_name,
-        "version": settings.app_version,
-        "docs": "/docs",
-    }
+def serve() -> None:
+    uvicorn.run(app, host=settings.host, port=settings.port)
 
 
 if __name__ == "__main__":
-    import uvicorn
-    
-    uvicorn.run(
-        "src.api.main:app",
-        host=settings.api_host,
-        port=settings.api_port,
-        reload=settings.debug,
-    )
+    serve()

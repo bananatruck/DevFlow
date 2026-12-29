@@ -1,324 +1,130 @@
-"""Pydantic schemas for all agent I/O contracts.
-
-These schemas define the strict contracts between:
-- API endpoints and clients
-- LLM model inputs/outputs
-- Tool calls and results
-- Database serialization
-"""
-
-from __future__ import annotations
+"""What goes in, what the models must answer, and what comes out."""
 
 from datetime import datetime
-from enum import Enum
-from typing import Any, Literal
-from uuid import UUID, uuid4
+from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
+TestResult = Literal["passed", "failed", "none"]
 
-# =============================================================================
-# Enums
-# =============================================================================
 
-class RunStatus(str, Enum):
-    """Status of an agent run."""
+class RunStatus(StrEnum):
     QUEUED = "queued"
     PLANNING = "planning"
     CHECKLIST = "checklist"
     EXECUTING = "executing"
     VALIDATING = "validating"
+    REPAIRING = "repairing"
     SUMMARIZING = "summarizing"
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELLED = "cancelled"
 
 
-class StepName(str, Enum):
-    """Names of workflow steps."""
-    PLAN = "PLAN"
-    CHECKLIST = "CHECKLIST"
-    EXECUTE = "EXECUTE"
-    VALIDATE = "VALIDATE"
-    SUMMARY = "SUMMARY"
-
-
-class ArtifactType(str, Enum):
-    """Types of artifacts produced by runs."""
-    PLAN_MD = "plan_md"
-    CHECKLIST_MD = "checklist_md"
-    DIFF = "diff"
-    TEST_LOG = "test_log"
-    SUMMARY_MD = "summary_md"
-
-
-class Complexity(str, Enum):
-    """Estimated complexity of a feature."""
-    LOW = "low"
-    MEDIUM = "medium"
-    HIGH = "high"
-
-
-class ActionType(str, Enum):
-    """Types of actions in a checklist item."""
-    CREATE = "create"
-    MODIFY = "modify"
-    DELETE = "delete"
-    TEST = "test"
-    REFACTOR = "refactor"
-
-
-# =============================================================================
-# Input Schemas
-# =============================================================================
-
 class FeatureRequest(BaseModel):
-    """Input from user to start an agent run."""
-    description: str = Field(..., description="Natural language feature request")
-    repo_path: str = Field(..., description="Local path to the repository")
-    base_branch: str = Field(default="main", description="Branch to base changes on")
-    model_profile: str = Field(default="default", description="Model routing profile to use")
-    
-    class Config:
-        json_schema_extra = {
-            "example": {
-                "description": "Add retry limit to webhook processor",
-                "repo_path": "/home/user/projects/myapp",
-                "base_branch": "main",
-                "model_profile": "default"
-            }
-        }
+    description: str = Field(min_length=1)
+    repo_path: str = Field(min_length=1)
+    base_branch: str | None = None  # the branch you are on, when not given
+    test_command: str | None = None  # pytest, when not given and the project has Python tests
 
 
-# =============================================================================
-# Plan Schemas
-# =============================================================================
+# ── What the models answer ──────────────────────────────────────────────
+
 
 class Plan(BaseModel):
-    """Output from plan_node - high-level implementation plan."""
-    title: str = Field(..., description="Short title for the plan")
-    problem_statement: str = Field(..., description="Clear description of what needs to be done")
-    proposed_approach: str = Field(..., description="How the problem will be solved")
-    affected_files: list[str] = Field(default_factory=list, description="Files expected to change")
-    estimated_complexity: Complexity = Field(default=Complexity.MEDIUM)
-    risks: list[str] = Field(default_factory=list, description="Potential risks or concerns")
-    
+    title: str
+    problem_statement: str
+    proposed_approach: str
+    affected_files: list[str] = []
+    estimated_complexity: Literal["low", "medium", "high"] = "medium"
+    risks: list[str] = []
+
     def to_markdown(self) -> str:
-        """Render plan as markdown."""
-        md = f"# {self.title}\n\n"
-        md += f"## Problem Statement\n{self.problem_statement}\n\n"
-        md += f"## Proposed Approach\n{self.proposed_approach}\n\n"
-        md += f"## Affected Files\n"
-        for f in self.affected_files:
-            md += f"- `{f}`\n"
-        md += f"\n## Estimated Complexity\n{self.estimated_complexity.value}\n"
-        if self.risks:
-            md += f"\n## Risks\n"
-            for r in self.risks:
-                md += f"- {r}\n"
-        return md
+        files = "\n".join(f"- `{path}`" for path in self.affected_files) or "None named."
+        risks = "\n".join(f"- {risk}" for risk in self.risks) or "None named."
+        return (
+            f"# {self.title}\n\n{self.problem_statement}\n\n## Approach\n{self.proposed_approach}\n\n"
+            f"## Files\n{files}\n\n## Complexity\n{self.estimated_complexity}\n\n## Risks\n{risks}\n"
+        )
 
-
-# =============================================================================
-# Checklist Schemas
-# =============================================================================
 
 class ChecklistItem(BaseModel):
-    """Single actionable step in the checklist."""
-    id: str = Field(default_factory=lambda: str(uuid4())[:8])
-    description: str = Field(..., description="What needs to be done")
-    file_path: str | None = Field(default=None, description="Target file for this step")
-    action: ActionType = Field(..., description="Type of action")
-    dependencies: list[str] = Field(default_factory=list, description="IDs of items this depends on")
-    completed: bool = Field(default=False)
-    
+    description: str
+    file_path: str = Field(min_length=1)
+    action: Literal["create", "modify", "delete"]
+
 
 class Checklist(BaseModel):
-    """Output from checklist_node - ordered actionable steps."""
-    items: list[ChecklistItem] = Field(..., description="Ordered list of steps")
-    test_strategy: str = Field(..., description="How to verify the changes work")
-    
-    def to_markdown(self) -> str:
-        """Render checklist as markdown."""
-        md = "# Implementation Checklist\n\n"
-        for i, item in enumerate(self.items, 1):
-            checkbox = "[x]" if item.completed else "[ ]"
-            file_str = f" (`{item.file_path}`)" if item.file_path else ""
-            md += f"{i}. {checkbox} **{item.action.value.upper()}**{file_str}: {item.description}\n"
-        md += f"\n## Test Strategy\n{self.test_strategy}\n"
-        return md
+    items: list[ChecklistItem] = Field(min_length=1, max_length=20)
+    test_strategy: str = ""
+
+    def to_markdown(self, done: int) -> str:
+        lines = [
+            f"{number}. [{'x' if number <= done else ' '}] **{item.action}** `{item.file_path}`: {item.description}"
+            for number, item in enumerate(self.items, 1)
+        ]
+        return "# Checklist\n\n" + "\n".join(lines) + f"\n\n## How to check\n{self.test_strategy}\n"
 
 
-# =============================================================================
-# Execution Schemas
-# =============================================================================
-
-class ExecutionPatch(BaseModel):
-    """A single file change produced during execution."""
-    file_path: str = Field(..., description="Path to the file")
-    original_content: str | None = Field(default=None, description="Original file content (None if new file)")
-    new_content: str = Field(..., description="New file content")
-    diff: str = Field(default="", description="Unified diff of changes")
-    checklist_item_id: str | None = Field(default=None, description="Associated checklist item")
+class FileChange(BaseModel):
+    file_path: str = Field(min_length=1)
+    new_content: str
 
 
-class ValidationResult(BaseModel):
-    """Result of validating a patch or execution."""
-    passed: bool = Field(..., description="Whether validation passed")
-    checks: dict[str, bool] = Field(default_factory=dict, description="Individual check results")
-    errors: list[str] = Field(default_factory=list, description="Error messages")
-    warnings: list[str] = Field(default_factory=list, description="Warning messages")
-    test_output: str | None = Field(default=None, description="Test runner output")
+class Summary(BaseModel):
+    title: str
+    description: str
+    verification_steps: list[str] = []
+    risk_notes: list[str] = []
 
 
-# =============================================================================
-# Summary Schemas
-# =============================================================================
-
-class RunSummary(BaseModel):
-    """Output from summary_node - PR-ready summary."""
-    title: str = Field(..., description="PR title")
-    description: str = Field(..., description="PR description")
-    changes_made: list[str] = Field(..., description="List of changes made")
-    files_changed: list[str] = Field(..., description="List of files modified")
-    tests_passed: bool = Field(..., description="Whether tests passed")
-    verification_steps: list[str] = Field(..., description="How to verify the changes")
-    risk_notes: list[str] = Field(default_factory=list, description="Risk notes for reviewers")
-    
-    def to_markdown(self) -> str:
-        """Render summary as markdown."""
-        md = f"# {self.title}\n\n"
-        md += f"{self.description}\n\n"
-        md += "## Changes Made\n"
-        for c in self.changes_made:
-            md += f"- {c}\n"
-        md += "\n## Files Changed\n"
-        for f in self.files_changed:
-            md += f"- `{f}`\n"
-        md += f"\n## Tests\n{'✅ All tests passed' if self.tests_passed else '❌ Tests failed'}\n"
-        md += "\n## Verification Steps\n"
-        for i, v in enumerate(self.verification_steps, 1):
-            md += f"{i}. {v}\n"
-        if self.risk_notes:
-            md += "\n## Risk Notes\n"
-            for r in self.risk_notes:
-                md += f"- ⚠️ {r}\n"
-        return md
+# ── What a run gives back ───────────────────────────────────────────────
 
 
-# =============================================================================
-# Tool Schemas
-# =============================================================================
-
-class ToolResult(BaseModel):
-    """Standard response from any tool call."""
-    ok: bool = Field(..., description="Whether the tool call succeeded")
-    data: Any | None = Field(default=None, description="Tool-specific response data")
-    error_code: str | None = Field(default=None, description="Error code if failed")
-    error_message: str | None = Field(default=None, description="Human-readable error message")
-    retryable: bool = Field(default=False, description="Whether the error is retryable")
-    artifacts: list[str] = Field(default_factory=list, description="Paths to generated artifacts")
-    latency_ms: int | None = Field(default=None, description="Time taken in milliseconds")
+class RunResult(BaseModel):
+    branch: str
+    diff: str
+    tests: TestResult
+    repairs: int
+    plan: str
+    checklist: str
+    test_log: str
+    summary: str
+    tokens: int
 
 
-class ToolCallLog(BaseModel):
-    """Log entry for a tool call."""
-    tool_name: str
-    request: dict[str, Any]
-    response: ToolResult
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+# ── The API ─────────────────────────────────────────────────────────────
 
 
-# =============================================================================
-# API Request/Response Schemas
-# =============================================================================
-
-class RunCreateRequest(BaseModel):
-    """API request to create a new run."""
-    feature_request: str = Field(..., description="Natural language feature request")
-    repo_path: str = Field(..., description="Local path to repository")
-    base_branch: str = Field(default="main")
-    model_profile: str = Field(default="default")
+class RunCreate(BaseModel):
+    feature_request: str = Field(min_length=1)
+    repo_path: str = Field(min_length=1)
+    base_branch: str | None = None
+    test_command: str | None = None
+    model_profile: Literal["default", "fast", "quality"] = "default"
 
 
-class RunResponse(BaseModel):
-    """API response for run status."""
+class RunOut(BaseModel):
     run_id: str
+    feature_request: str
+    repo_path: str
     status: RunStatus
-    current_step: StepName | None = None
-    progress: float = Field(default=0.0, ge=0.0, le=1.0, description="0-1 progress")
-    message: str | None = None
+    branch: str | None
+    tests: TestResult | None
+    message: str | None
     created_at: datetime
-    updated_at: datetime | None = None
+    ended_at: datetime | None
 
 
-class RunArtifactsResponse(BaseModel):
-    """API response for run artifacts."""
-    run_id: str
-    plan_markdown: str | None = None
-    checklist_markdown: str | None = None
-    summary_markdown: str | None = None
-    diff: str | None = None
-    raw_events: list[dict[str, Any]] = Field(default_factory=list)
-
-
-class RunListResponse(BaseModel):
-    """API response for listing runs."""
-    runs: list[RunResponse]
+class RunList(BaseModel):
+    runs: list[RunOut]
     total: int
-    page: int = 1
-    per_page: int = 20
 
 
-# =============================================================================
-# LLM Schemas
-# =============================================================================
-
-class LLMMessage(BaseModel):
-    """A single message in an LLM conversation."""
-    role: Literal["system", "user", "assistant", "tool"] = Field(...)
-    content: str = Field(...)
-    name: str | None = Field(default=None, description="Name for tool messages")
-    tool_calls: list[dict[str, Any]] | None = Field(default=None)
-    tool_call_id: str | None = Field(default=None)
-
-
-class LLMRequest(BaseModel):
-    """Request to an LLM provider."""
-    messages: list[LLMMessage]
-    model: str
-    temperature: float = Field(default=0.7, ge=0.0, le=2.0)
-    max_tokens: int = Field(default=4096, gt=0)
-    tools: list[dict[str, Any]] | None = None
-    response_format: dict[str, str] | None = None
-
-
-class LLMResponse(BaseModel):
-    """Response from an LLM provider."""
-    content: str | None = None
-    tool_calls: list[dict[str, Any]] | None = None
-    model: str
-    usage: dict[str, int] = Field(default_factory=dict)
-    finish_reason: str | None = None
-    raw_response: dict[str, Any] | None = None
-
-
-# =============================================================================
-# User/Auth Schemas
-# =============================================================================
-
-class UserResponse(BaseModel):
-    """API response for user data."""
-    id: int
-    github_id: str
-    github_username: str
-    email: str | None = None
-    avatar_url: str | None = None
-    created_at: datetime
-
-
-class TokenResponse(BaseModel):
-    """API response for auth tokens."""
-    access_token: str
-    token_type: str = "bearer"
-    expires_in: int
+class Artifacts(BaseModel):
+    plan: str | None = None
+    checklist: str | None = None
+    diff: str | None = None
+    test_log: str | None = None
+    summary: str | None = None

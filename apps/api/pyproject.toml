@@ -1,49 +1,35 @@
 [project]
 name = "devflow-api"
-version = "0.1.0"
-description = "DevFlow Agent API — developer workflow automation backend"
+dynamic = ["version"]
+description = "Turns a feature request into a branch, a patch and a test result"
 requires-python = ">=3.12"
+license = "MIT"
 dependencies = [
-    "fastapi>=0.109.0",
-    "uvicorn[standard]>=0.27.0",
-    "pydantic>=2.5.0",
-    "pydantic-settings>=2.1.0",
-    "langgraph>=0.0.40",
-    "langchain-core>=0.1.0",
-    "sqlmodel>=0.0.14",
-    "sqlalchemy>=2.0.25",
-    "psycopg[binary]>=3.1.0",
-    "alembic>=1.13.0",
-    "httpx>=0.26.0",
-    "openai>=1.10.0",
-    "python-dotenv>=1.0.0",
-    "rich>=13.7.0",
-    "typer>=0.9.0",
+    "aiosqlite>=0.20",
+    "fastapi>=0.115",
+    "httpx>=0.27",
+    "langgraph>=1.0",
+    "pydantic>=2.8",
+    "pydantic-settings>=2.4",
+    "pytest>=8",  # runs the tests of projects that have no environment of their own
+    "sqlalchemy[asyncio]>=2.0.30",
+    "sqlmodel>=0.0.22",
+    "uvicorn>=0.30",
 ]
 
 [project.optional-dependencies]
-dev = [
-    "pytest>=7.4.0",
-    "pytest-asyncio>=0.23.0",
-    "pytest-cov>=4.1.0",
-    "ruff>=0.1.0",
-    "mypy>=1.8.0",
-]
+dev = ["pytest-asyncio>=0.24", "ruff>=0.6"]
 
-[tool.pytest.ini_options]
-asyncio_mode = "auto"
-testpaths = ["tests"]
-
-[tool.ruff]
-line-length = 100
-target-version = "py312"
-
-[tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+[project.scripts]
+devflow = "src.cli:main"
+devflow-server = "src.api.main:serve"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src"]

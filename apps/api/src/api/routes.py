@@ -1,324 +1,130 @@
-"""FastAPI routes for the DevFlow API.
+"""Start a run, follow it, stop it, read what it made."""
 
-Endpoints:
-- POST /runs          - Create new agent run
-- GET  /runs          - List runs for user
-- GET  /runs/{id}     - Get run status
-- GET  /runs/{id}/artifacts - Get run artifacts
-- GET  /runs/{id}/diff - Get final diff
-- DELETE /runs/{id}   - Cancel run
-
-Authentication:
-- POST /auth/github   - GitHub OAuth callback
-- GET  /auth/me       - Current user info
-"""
-
-from __future__ import annotations
-
+import asyncio
 import logging
-from datetime import datetime
-from typing import Annotated
-from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import select
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlmodel import col, func, select, update
+from sqlmodel.ext.asyncio.session import AsyncSession
 
-from src.config import get_settings
-from src.database.session import get_db
-from src.database.models import Run, Artifact, User
-from src.schemas import (
-    RunCreateRequest,
-    RunResponse,
-    RunArtifactsResponse,
-    RunListResponse,
-    RunStatus,
-    FeatureRequest,
-)
-from src.agent.workflow import run_agent
-
+from src import __version__
+from src.agent.workflow import AgentError, run_agent
+from src.database import session
+from src.database.models import Artifact, Run, now
+from src.llm.router import make_router
+from src.schemas import Artifacts, FeatureRequest, RunCreate, RunList, RunOut, RunStatus
 
 logger = logging.getLogger(__name__)
-router = APIRouter()
+router = APIRouter(prefix="/api")
+ENDED = [RunStatus.COMPLETED.value, RunStatus.FAILED.value, RunStatus.CANCELLED.value]
+_tasks: dict[str, asyncio.Task] = {}
 
-settings = get_settings()
+
+async def _save(run_id: str, artifacts: dict[str, str] | None = None, **values) -> None:
+    async with session.make_session() as db:
+        await db.exec(update(Run).where(col(Run.run_id) == run_id).values(**values))
+        db.add_all(Artifact(run_id=run_id, kind=kind, content=content) for kind, content in (artifacts or {}).items())
+        await db.commit()
 
 
-# =============================================================================
-# Health Check
-# =============================================================================
+async def _work(run_id: str, request: RunCreate) -> None:
+    async def notify(step: RunStatus) -> None:
+        await _save(run_id, status=step.value)
+
+    try:
+        result = await run_agent(
+            FeatureRequest(
+                description=request.feature_request,
+                repo_path=request.repo_path,
+                base_branch=request.base_branch or None,
+                test_command=request.test_command or None,
+            ),
+            make_router(request.model_profile),
+            notify,
+        )
+    except asyncio.CancelledError:
+        await _save(run_id, status=RunStatus.CANCELLED.value, ended_at=now())
+    except AgentError as error:
+        await _save(run_id, status=RunStatus.FAILED.value, message=str(error), ended_at=now())
+    except Exception:
+        logger.exception("Run %s", run_id)
+        await _save(
+            run_id,
+            status=RunStatus.FAILED.value,
+            message="Something broke. The server log has the details.",
+            ended_at=now(),
+        )
+    else:
+        artifacts = {kind: getattr(result, kind) for kind in Artifacts.model_fields}
+        await _save(
+            run_id,
+            artifacts,
+            status=RunStatus.COMPLETED.value,
+            branch=result.branch,
+            tests=result.tests,
+            ended_at=now(),
+        )
+
+
+async def close_unfinished() -> None:
+    """Runs live in this process. Whatever a stopped server left unfinished will not go on."""
+    async with session.make_session() as db:
+        await db.exec(
+            update(Run)
+            .where(col(Run.status).not_in(ENDED))
+            .values(status=RunStatus.FAILED.value, message="The server stopped during this run.", ended_at=now())
+        )
+        await db.commit()
+
+
+async def _find(run_id: str, db: AsyncSession = Depends(session.get_db)) -> Run:
+    run = await db.get(Run, run_id)
+    if not run:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Run not found")
+    return run
+
 
 @router.get("/health")
-async def health() -> dict:
-    """Health check endpoint."""
-    return {
-        "status": "ok",
-        "version": settings.app_version,
-        "environment": settings.environment,
-    }
+async def health() -> dict[str, str]:
+    return {"status": "ok", "version": __version__}
 
 
-# =============================================================================
-# Runs Endpoints
-# =============================================================================
-
-@router.post("/runs", response_model=RunResponse)
-async def create_run(
-    request: RunCreateRequest,
-    background_tasks: BackgroundTasks,
-    db: AsyncSession = Depends(get_db),
-) -> RunResponse:
-    """Create a new agent run.
-    
-    The run will be queued and processed asynchronously.
-    Use GET /runs/{run_id} to poll for status updates.
-    """
-    run_id = str(uuid4())
-    
-    # Create run record
-    run = Run(
-        run_id=run_id,
-        user_id=1,  # TODO: Get from auth
-        repo_path=request.repo_path,
-        feature_request=request.feature_request,
-        base_branch=request.base_branch,
-        status=RunStatus.QUEUED.value,
-        model_primary=settings.deepseek_model_chat,
-        model_fallback=settings.kimi_model,
-        created_at=datetime.utcnow(),
-    )
-    
+@router.post("/runs", response_model=RunOut, status_code=status.HTTP_202_ACCEPTED)
+async def create_run(request: RunCreate, db: AsyncSession = Depends(session.get_db)) -> Run:
+    run = Run(feature_request=request.feature_request, repo_path=request.repo_path)
     db.add(run)
     await db.commit()
-    await db.refresh(run)
-    
-    # Queue the run for background processing
-    background_tasks.add_task(
-        execute_run_task,
-        run_id=run_id,
-        feature_request=FeatureRequest(
-            description=request.feature_request,
-            repo_path=request.repo_path,
-            base_branch=request.base_branch,
-            model_profile=request.model_profile,
-        ),
-    )
-    
-    logger.info(f"Created run {run_id}")
-    
-    return RunResponse(
-        run_id=run_id,
-        status=RunStatus.QUEUED,
-        created_at=run.created_at,
-    )
+    task = asyncio.create_task(_work(run.run_id, request))
+    _tasks[run.run_id] = task
+    task.add_done_callback(lambda _: _tasks.pop(run.run_id, None))
+    return run
 
 
-async def execute_run_task(run_id: str, feature_request: FeatureRequest) -> None:
-    """Background task to execute an agent run."""
-    from src.database.session import get_session
-    
-    try:
-        logger.info(f"Starting execution of run {run_id}")
-        
-        # Run the agent
-        state = await run_agent(feature_request, run_id)
-        
-        # Update run in database
-        async with get_session() as db:
-            result = await db.execute(
-                select(Run).where(Run.run_id == run_id)
-            )
-            run = result.scalar_one_or_none()
-            
-            if run:
-                run.status = state.get("status", RunStatus.COMPLETED.value)
-                run.ended_at = datetime.utcnow()
-                run.success = state.get("status") == RunStatus.COMPLETED.value
-                
-                # Store artifacts
-                if state.get("plan"):
-                    artifact = Artifact(
-                        run_id=run_id,
-                        artifact_type="plan_md",
-                        content=state["plan"].to_markdown(),
-                    )
-                    db.add(artifact)
-                
-                if state.get("checklist"):
-                    artifact = Artifact(
-                        run_id=run_id,
-                        artifact_type="checklist_md",
-                        content=state["checklist"].to_markdown(),
-                    )
-                    db.add(artifact)
-                
-                if state.get("summary"):
-                    artifact = Artifact(
-                        run_id=run_id,
-                        artifact_type="summary_md",
-                        content=state["summary"].to_markdown(),
-                    )
-                    db.add(artifact)
-                
-                await db.commit()
-        
-        logger.info(f"Completed execution of run {run_id}")
-        
-    except Exception as e:
-        logger.error(f"Error executing run {run_id}: {e}")
-        
-        # Update run as failed
-        async with get_session() as db:
-            result = await db.execute(
-                select(Run).where(Run.run_id == run_id)
-            )
-            run = result.scalar_one_or_none()
-            if run:
-                run.status = RunStatus.FAILED.value
-                run.error_message = str(e)
-                run.ended_at = datetime.utcnow()
-                await db.commit()
-
-
-@router.get("/runs", response_model=RunListResponse)
+@router.get("/runs", response_model=RunList)
 async def list_runs(
-    page: int = Query(default=1, ge=1),
-    per_page: int = Query(default=20, ge=1, le=100),
-    db: AsyncSession = Depends(get_db),
-) -> RunListResponse:
-    """List runs for the current user."""
-    # TODO: Filter by user from auth
-    offset = (page - 1) * per_page
-    
-    result = await db.execute(
-        select(Run)
-        .order_by(Run.created_at.desc())
-        .offset(offset)
-        .limit(per_page)
-    )
-    runs = result.scalars().all()
-    
-    # Get total count
-    count_result = await db.execute(select(Run))
-    total = len(count_result.scalars().all())
-    
-    return RunListResponse(
-        runs=[
-            RunResponse(
-                run_id=run.run_id,
-                status=RunStatus(run.status),
-                current_step=run.current_step,
-                progress=run.progress,
-                message=run.error_message,
-                created_at=run.created_at,
-                updated_at=run.ended_at,
-            )
-            for run in runs
-        ],
-        total=total,
-        page=page,
-        per_page=per_page,
-    )
+    limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0), db: AsyncSession = Depends(session.get_db)
+):
+    total = (await db.exec(select(func.count()).select_from(Run))).one()
+    runs = (await db.exec(select(Run).order_by(col(Run.created_at).desc()).offset(offset).limit(limit))).all()
+    return {"total": total, "runs": runs}
 
 
-@router.get("/runs/{run_id}", response_model=RunResponse)
-async def get_run(
-    run_id: str,
-    db: AsyncSession = Depends(get_db),
-) -> RunResponse:
-    """Get run status by ID."""
-    result = await db.execute(
-        select(Run).where(Run.run_id == run_id)
-    )
-    run = result.scalar_one_or_none()
-    
-    if not run:
-        raise HTTPException(status_code=404, detail="Run not found")
-    
-    return RunResponse(
-        run_id=run.run_id,
-        status=RunStatus(run.status),
-        current_step=run.current_step,
-        progress=run.progress,
-        message=run.error_message,
-        created_at=run.created_at,
-        updated_at=run.ended_at,
-    )
+@router.get("/runs/{run_id}", response_model=RunOut)
+async def get_run(run: Run = Depends(_find)) -> Run:
+    return run
 
 
-@router.get("/runs/{run_id}/artifacts", response_model=RunArtifactsResponse)
-async def get_run_artifacts(
-    run_id: str,
-    db: AsyncSession = Depends(get_db),
-) -> RunArtifactsResponse:
-    """Get all artifacts from a run."""
-    result = await db.execute(
-        select(Run).where(Run.run_id == run_id)
-    )
-    run = result.scalar_one_or_none()
-    
-    if not run:
-        raise HTTPException(status_code=404, detail="Run not found")
-    
-    # Get artifacts
-    artifacts_result = await db.execute(
-        select(Artifact).where(Artifact.run_id == run_id)
-    )
-    artifacts = artifacts_result.scalars().all()
-    
-    response = RunArtifactsResponse(run_id=run_id)
-    
-    for artifact in artifacts:
-        if artifact.artifact_type == "plan_md":
-            response.plan_markdown = artifact.content
-        elif artifact.artifact_type == "checklist_md":
-            response.checklist_markdown = artifact.content
-        elif artifact.artifact_type == "summary_md":
-            response.summary_markdown = artifact.content
-        elif artifact.artifact_type == "diff":
-            response.diff = artifact.content
-    
-    return response
-
-
-@router.get("/runs/{run_id}/diff")
-async def get_run_diff(
-    run_id: str,
-    db: AsyncSession = Depends(get_db),
-) -> dict:
-    """Get the git diff from a run."""
-    result = await db.execute(
-        select(Artifact)
-        .where(Artifact.run_id == run_id)
-        .where(Artifact.artifact_type == "diff")
-    )
-    artifact = result.scalar_one_or_none()
-    
-    if not artifact:
-        raise HTTPException(status_code=404, detail="Diff not found")
-    
-    return {"run_id": run_id, "diff": artifact.content}
+@router.get("/runs/{run_id}/artifacts", response_model=Artifacts)
+async def get_artifacts(run: Run = Depends(_find), db: AsyncSession = Depends(session.get_db)):
+    found = (await db.exec(select(Artifact).where(Artifact.run_id == run.run_id))).all()
+    return {artifact.kind: artifact.content for artifact in found}
 
 
 @router.delete("/runs/{run_id}")
-async def cancel_run(
-    run_id: str,
-    db: AsyncSession = Depends(get_db),
-) -> dict:
-    """Cancel a running agent run."""
-    result = await db.execute(
-        select(Run).where(Run.run_id == run_id)
-    )
-    run = result.scalar_one_or_none()
-    
-    if not run:
-        raise HTTPException(status_code=404, detail="Run not found")
-    
-    if run.status not in [RunStatus.QUEUED.value, RunStatus.PLANNING.value, RunStatus.EXECUTING.value]:
-        raise HTTPException(status_code=400, detail="Run cannot be cancelled")
-    
-    run.status = RunStatus.CANCELLED.value
-    run.ended_at = datetime.utcnow()
-    await db.commit()
-    
-    return {"status": "cancelled", "run_id": run_id}
+async def cancel_run(run: Run = Depends(_find)) -> dict[str, str]:
+    task = _tasks.get(run.run_id)
+    if not task:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "This run is not running")
+    task.cancel()
+    await asyncio.wait([task])
+    return {"run_id": run.run_id, "status": RunStatus.CANCELLED.value}

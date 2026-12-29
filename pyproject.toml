@@ -1,0 +1,17 @@
+# Settings for the tests and the linter. The package itself is in apps/api.
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["apps/api", "tests"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+extend-ignore = ["B008"]  # FastAPI declares dependencies as default values
+
+[tool.ruff.lint.isort]
+known-first-party = ["src", "conftest"]

@@ -1,73 +1,30 @@
-"""Database session management using SQLModel + async SQLAlchemy."""
+"""The database file. Its tables are made on first use."""
 
-from __future__ import annotations
+from collections.abc import AsyncGenerator
 
-from contextlib import asynccontextmanager
-from typing import AsyncGenerator
-
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlmodel import SQLModel
+from sqlmodel.ext.asyncio.session import AsyncSession
 
-from src.config import get_settings
+from src.database import models  # noqa: F401  (registers the tables)
 
-
-settings = get_settings()
-
-# Convert sync URL to async
-DATABASE_URL = str(settings.database_url).replace(
-    "postgresql+psycopg://",
-    "postgresql+psycopg://",
-)
-
-# Create async engine
-engine = create_async_engine(
-    DATABASE_URL,
-    echo=settings.debug,
-    pool_size=settings.database_pool_size,
-    max_overflow=settings.database_max_overflow,
-)
-
-# Session factory
-async_session_maker = async_sessionmaker(
-    engine,
-    class_=AsyncSession,
-    expire_on_commit=False,
-)
+_engine: AsyncEngine | None = None
+make_session: async_sessionmaker[AsyncSession]
 
 
-async def init_db() -> None:
-    """Initialize database tables.
-    
-    Note: In production, use Alembic migrations instead.
-    This is here for development convenience.
-    """
-    async with engine.begin() as conn:
-        await conn.run_sync(SQLModel.metadata.create_all)
+async def connect(url: str) -> None:
+    global _engine, make_session
+    _engine = create_async_engine(url)
+    make_session = async_sessionmaker(_engine, class_=AsyncSession, expire_on_commit=False)
+    async with _engine.begin() as connection:
+        await connection.run_sync(SQLModel.metadata.create_all)
 
 
-async def close_db() -> None:
-    """Close database connections."""
-    await engine.dispose()
+async def close() -> None:
+    if _engine:
+        await _engine.dispose()
 
 
-@asynccontextmanager
-async def get_session() -> AsyncGenerator[AsyncSession, None]:
-    """Get an async database session."""
-    async with async_session_maker() as session:
-        try:
-            yield session
-            await session.commit()
-        except Exception:
-            await session.rollback()
-            raise
-
-
-async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    """Dependency for FastAPI routes."""
-    async with async_session_maker() as session:
-        try:
-            yield session
-            await session.commit()
-        except Exception:
-            await session.rollback()
-            raise
+async def get_db() -> AsyncGenerator[AsyncSession]:
+    async with make_session() as db:
+        yield db

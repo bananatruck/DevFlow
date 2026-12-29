@@ -1,199 +1,113 @@
-"""LLM Router for model selection and fallback logic.
+"""Asks DeepSeek or Kimi, both through the OpenAI chat format, and checks the answer's shape."""
 
-Strategy:
-- Plan/Checklist: Use cheaper model (DeepSeek-chat)
-- Execute/Repair: Use reasoning model (DeepSeek-reasoner or Kimi)
-- On failure: Fallback to alternate provider
-"""
-
-from __future__ import annotations
-
+import json
 import logging
-from typing import Any, Literal
+from dataclasses import dataclass
+from typing import Literal, TypeVar
 
-from src.config import get_settings
-from src.schemas import LLMMessage, LLMResponse, StepName
-from src.llm.base import LLMAdapter
-from src.llm.deepseek import DeepSeekAdapter
-from src.llm.kimi import KimiAdapter
+import httpx
+from pydantic import BaseModel, ValidationError
 
+from src.agent.prompts import SYSTEM
+from src.config import Settings, get_settings
 
 logger = logging.getLogger(__name__)
+Answer = TypeVar("Answer", bound=BaseModel)
+Profile = Literal["default", "fast", "quality"]
+STRONG_STEPS = {"EXECUTE", "REPAIR"}  # writing code, unless the profile says otherwise
+
+
+class ModelError(Exception):
+    """No usable answer from any provider."""
+
+
+@dataclass
+class Provider:
+    name: str
+    url: str
+    key: str
+    fast: str
+    strong: str
 
 
 class ModelRouter:
-    """Routes LLM requests to appropriate providers with fallback logic."""
-    
-    # Step-to-model mapping (what model should be used for each step)
-    STEP_MODEL_MAP: dict[str, str] = {
-        StepName.PLAN.value: "fast",       # Use fast model for planning
-        StepName.CHECKLIST.value: "fast",  # Use fast model for checklist
-        StepName.EXECUTE.value: "reasoning",  # Use reasoning for code
-        StepName.VALIDATE.value: "fast",   # Use fast for validation
-        StepName.SUMMARY.value: "fast",    # Use fast for summary
-    }
-    
-    def __init__(self):
-        settings = get_settings()
-        self.primary_provider = settings.primary_provider
-        self.fallback_provider = settings.fallback_provider
-        
-        # Initialize adapters lazily
-        self._adapters: dict[str, LLMAdapter] = {}
-        self._settings = settings
-    
-    def _get_adapter(self, provider: str) -> LLMAdapter:
-        """Get or create an adapter for a provider."""
-        if provider not in self._adapters:
-            if provider == "deepseek":
-                self._adapters["deepseek"] = DeepSeekAdapter()
-            elif provider == "kimi":
-                self._adapters["kimi"] = KimiAdapter()
-            else:
-                raise ValueError(f"Unknown provider: {provider}")
-        return self._adapters[provider]
-    
-    def _get_model_for_step(
-        self,
-        step: str,
-        model_type: Literal["fast", "reasoning"] | None = None,
-    ) -> tuple[str, str]:
-        """Get provider and model name for a step.
-        
-        Returns:
-            Tuple of (provider, model_name)
-        """
-        # Determine model type from step if not specified
-        if model_type is None:
-            model_type = self.STEP_MODEL_MAP.get(step, "fast")
-        
-        # Get model based on primary provider
-        if self.primary_provider == "deepseek":
-            if model_type == "reasoning":
-                return ("deepseek", self._settings.deepseek_model_reasoner)
-            return ("deepseek", self._settings.deepseek_model_chat)
-        else:  # kimi
-            return ("kimi", self._settings.kimi_model)
-    
-    async def chat_completion(
-        self,
-        messages: list[LLMMessage],
-        step: str = "EXECUTE",
-        model_type: Literal["fast", "reasoning"] | None = None,
-        temperature: float = 0.7,
-        max_tokens: int = 4096,
-        tools: list[dict[str, Any]] | None = None,
-        response_format: dict[str, str] | None = None,
-        allow_fallback: bool = True,
-    ) -> tuple[LLMResponse, str, str]:
-        """Route a chat completion request with fallback.
-        
-        Args:
-            messages: Conversation messages
-            step: Current workflow step
-            model_type: Override for model type selection
-            temperature: Sampling temperature
-            max_tokens: Max response tokens
-            tools: Tool definitions
-            response_format: Response format config
-            allow_fallback: Whether to try fallback on failure
-            
-        Returns:
-            Tuple of (response, provider_used, model_used)
-        """
-        provider, model = self._get_model_for_step(step, model_type)
-        
-        logger.info(f"Routing {step} to {provider}/{model}")
-        
-        try:
-            adapter = self._get_adapter(provider)
-            response = await adapter.chat_completion(
-                messages=messages,
-                model=model,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                tools=tools,
-                response_format=response_format,
+    def __init__(
+        self, settings: Settings, profile: Profile = "default", transport: httpx.AsyncBaseTransport | None = None
+    ):
+        self.settings = settings
+        self.profile = profile
+        self.tokens = 0
+        self._transport = transport
+        s = settings
+        providers = [
+            Provider(
+                "deepseek", s.deepseek_base_url, s.deepseek_api_key, s.deepseek_model_fast, s.deepseek_model_strong
+            ),
+            Provider("kimi", s.kimi_base_url, s.kimi_api_key, s.kimi_model_fast, s.kimi_model_strong),
+        ]
+        providers.sort(key=lambda provider: provider.name != s.primary_provider)
+        self.providers = [provider for provider in providers if provider.key]
+
+    def _model(self, provider: Provider, step: str) -> str:
+        strong = self.profile == "quality" or (self.profile == "default" and step in STRONG_STEPS)
+        return provider.strong if strong else provider.fast
+
+    async def _call(self, provider: Provider, step: str, messages: list[dict]) -> str:
+        # Kimi refuses a temperature, and both think well with their own defaults.
+        body = {"model": self._model(provider, step), "messages": messages}
+        async with httpx.AsyncClient(transport=self._transport, timeout=self.settings.model_timeout_seconds) as client:
+            answer = await client.post(
+                f"{provider.url}/chat/completions", json=body, headers={"Authorization": f"Bearer {provider.key}"}
             )
-            
-            # Check if request failed
-            if response.finish_reason == "error" and allow_fallback:
-                logger.warning(f"Primary provider {provider} failed, trying fallback")
-                return await self._try_fallback(
-                    messages=messages,
-                    step=step,
-                    model_type=model_type,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                    tools=tools,
-                    response_format=response_format,
-                )
-            
-            return (response, provider, model)
-            
-        except Exception as e:
-            logger.error(f"Error with {provider}: {e}")
-            if allow_fallback:
-                return await self._try_fallback(
-                    messages=messages,
-                    step=step,
-                    model_type=model_type,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                    tools=tools,
-                    response_format=response_format,
-                )
-            raise
-    
-    async def _try_fallback(
-        self,
-        messages: list[LLMMessage],
-        step: str,
-        model_type: Literal["fast", "reasoning"] | None,
-        temperature: float,
-        max_tokens: int,
-        tools: list[dict[str, Any]] | None,
-        response_format: dict[str, str] | None,
-    ) -> tuple[LLMResponse, str, str]:
-        """Try the fallback provider."""
-        fallback_provider = self.fallback_provider
-        
-        # Get model for fallback provider
-        if fallback_provider == "deepseek":
-            if model_type == "reasoning":
-                model = self._settings.deepseek_model_reasoner
-            else:
-                model = self._settings.deepseek_model_chat
-        else:
-            model = self._settings.kimi_model
-        
-        logger.info(f"Falling back to {fallback_provider}/{model}")
-        
-        adapter = self._get_adapter(fallback_provider)
-        response = await adapter.chat_completion(
-            messages=messages,
-            model=model,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            tools=tools,
-            response_format=response_format,
-        )
-        
-        return (response, fallback_provider, model)
-    
-    async def close(self) -> None:
-        """Close all adapters."""
-        for adapter in self._adapters.values():
-            await adapter.close()
+        answer.raise_for_status()
+        data = answer.json()
+        self.tokens += (data.get("usage") or {}).get("total_tokens", 0)
+        choice = data["choices"][0]
+        if choice.get("finish_reason") == "length":
+            raise ModelError("the answer was cut off")
+        return choice["message"].get("content") or ""
+
+    async def ask(self, step: str, prompt: str, shape: type[Answer]) -> Answer:
+        """Ask each provider with a key in turn. A malformed answer is sent back once for correction."""
+        if not self.providers:
+            raise ModelError("No model key. Set DEEPSEEK_API_KEY or KIMI_API_KEY in .env")
+        problems = []
+        for provider in self.providers:
+            messages = [
+                {"role": "system", "content": f"{SYSTEM}\n\nStep: {step}"},
+                {"role": "user", "content": prompt},
+            ]
+            try:
+                text = await self._call(provider, step, messages)
+                try:
+                    return _read(text, shape)
+                except ValueError as error:
+                    messages += [
+                        {"role": "assistant", "content": text or "(empty)"},
+                        {
+                            "role": "user",
+                            "content": f"That is not valid: {error}\nAnswer again with only the JSON object.",
+                        },
+                    ]
+                    return _read(await self._call(provider, step, messages), shape)
+            except httpx.HTTPStatusError as error:
+                problems.append(f"{provider.name} answered {error.response.status_code}")
+            except (httpx.HTTPError, ModelError, ValueError, KeyError, IndexError) as error:
+                problems.append(f"{provider.name}: {error or type(error).__name__}")
+            logger.warning("%s: %s", step, problems[-1])
+        raise ModelError(f"No usable answer for {step.lower()}: {'; '.join(problems)}")
 
 
-# Singleton instance
-_router: ModelRouter | None = None
+def _read[Answer: BaseModel](text: str, shape: type[Answer]) -> Answer:
+    """The JSON object in an answer, with or without a code fence or words around it."""
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end < start:
+        raise ValueError("there is no JSON object in it")
+    try:
+        return shape.model_validate(json.loads(text[start : end + 1], strict=False))
+    except ValidationError as error:
+        raise ValueError("; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors())) from None
 
 
-def get_router() -> ModelRouter:
-    """Get the global model router instance."""
-    global _router
-    if _router is None:
-        _router = ModelRouter()
-    return _router
+def make_router(profile: Profile = "default") -> ModelRouter:
+    return ModelRouter(get_settings(), profile)

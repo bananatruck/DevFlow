@@ -1,250 +1,85 @@
-"""Prompt templates for each agent step.
+"""What each step asks for. Every answer is one JSON object."""
 
-These prompts are engineered for optimal performance with DeepSeek and Kimi models.
-Each step has specialized prompts with clear structure and examples.
-"""
+SYSTEM = """You are a careful software engineer working on an existing repository.
+Make the smallest change that does what is asked, in the style of the code around it.
+Answer with one JSON object and nothing else."""
 
-from __future__ import annotations
+PLAN = """Plan this change.
 
-# =============================================================================
-# System Prompts
-# =============================================================================
+## Request
+{request}
 
-SYSTEM_PROMPT = """You are DevFlow, an expert software engineer AI assistant. Your role is to:
-1. Analyze feature requests and code repositories
-2. Create detailed implementation plans
-3. Generate high-quality, production-ready code changes
-4. Ensure all changes are well-tested and documented
+## Repository
+{repo_map}
 
-Guidelines:
-- Write clean, idiomatic code following the project's existing style
-- Prefer minimal, focused changes over large refactors
-- Always consider edge cases and error handling
-- Include appropriate tests for new functionality
-- Provide clear explanations for complex changes
+Answer with:
+{{"title": "short", "problem_statement": "what is missing", "proposed_approach": "how you will do it",
+"affected_files": ["path"], "estimated_complexity": "low|medium|high", "risks": ["..."]}}"""
 
-You have access to tools for reading files, searching code, and making changes.
-Always verify your understanding before making edits."""
+CHECKLIST = """Turn this plan into an ordered list of file changes, at most 20. One file per item.
+Include a test for new behaviour when the repository has tests.
 
-
-# =============================================================================
-# Plan Node Prompts
-# =============================================================================
-
-PLAN_PROMPT = """Analyze this feature request and create an implementation plan.
-
-## Feature Request
-{feature_request}
-
-## Repository Context
-{repo_context}
-
-## Instructions
-Create a structured implementation plan with:
-1. **Title**: A brief title for this change
-2. **Problem Statement**: Clear description of what needs to be done
-3. **Proposed Approach**: How you will implement this
-4. **Affected Files**: List of files that will be modified or created
-5. **Estimated Complexity**: low, medium, or high
-6. **Risks**: Any potential issues or concerns
-
-Respond with a JSON object following this schema:
-```json
-{{
-  "title": "string",
-  "problem_statement": "string", 
-  "proposed_approach": "string",
-  "affected_files": ["string"],
-  "estimated_complexity": "low|medium|high",
-  "risks": ["string"]
-}}
-```"""
-
-
-# =============================================================================
-# Checklist Node Prompts  
-# =============================================================================
-
-CHECKLIST_PROMPT = """Based on this plan, create an ordered checklist of implementation steps.
+## Request
+{request}
 
 ## Plan
 {plan}
 
-## Instructions
-Create an ordered checklist where each item is:
-1. A single, atomic action (create/modify/delete/test)
-2. Specific about which file to change
-3. Clear about what the change accomplishes
-4. Ordered by dependencies (do prerequisite steps first)
+## Repository
+{repo_map}
 
-Also include a test strategy explaining how to verify the changes work.
+Answer with:
+{{"items": [{{"description": "what changes", "file_path": "path from the repository root",
+"action": "create|modify|delete"}}],
+"test_strategy": "how to check it"}}"""
 
-Respond with a JSON object following this schema:
-```json
-{{
-  "items": [
-    {{
-      "id": "unique_id",
-      "description": "What needs to be done",
-      "file_path": "path/to/file.py or null",
-      "action": "create|modify|delete|test",
-      "dependencies": ["id of items this depends on"]
-    }}
-  ],
-  "test_strategy": "How to verify the changes work"
-}}
-```"""
+EXECUTE = """Do this one item.
 
+## Request
+{request}
 
-# =============================================================================
-# Execute Node Prompts
-# =============================================================================
+## Item
+{action} {file_path}: {description}
 
-EXECUTE_PROMPT = """Execute this checklist item by making the required code changes.
+## {file_path} now
+{content}
 
-## Checklist Item
-{checklist_item}
+## Changes made so far
+{diff}
 
-## Current File Content
-{file_content}
+## Repository
+{repo_map}
 
-## Repository Context
-{repo_context}
+Answer with the complete new file, not only the changed part:
+{{"file_path": "{file_path}", "new_content": "the whole file"}}"""
 
-## Instructions
-1. Analyze the checklist item carefully
-2. Make the minimal changes needed to complete it
-3. Ensure the code follows existing style conventions
-4. Handle edge cases appropriately
+REPAIR = """The tests fail after your change. Fix the cause in one file. Do not weaken or delete a test to make it pass.
 
-Respond with a JSON object containing the new file content:
-```json
-{{
-  "file_path": "path/to/file.py",
-  "new_content": "complete file content with changes",
-  "explanation": "Brief explanation of changes made"
-}}
-```
+## Request
+{request}
 
-IMPORTANT: Return the COMPLETE file content, not just the changes."""
+## Your change
+{diff}
 
+## Test output
+{test_log}
 
-EXECUTE_REPAIR_PROMPT = """The previous code change failed validation. Fix the issues.
+## Files you changed, as they are now
+{files}
 
-## Original Checklist Item
-{checklist_item}
+Answer with the complete corrected file:
+{{"file_path": "path", "new_content": "the whole file"}}"""
 
-## Your Previous Attempt
-{previous_attempt}
+SUMMARY = """Describe this change for a reviewer. Say only what the diff and the test result show.
 
-## Validation Errors
-{validation_errors}
+## Request
+{request}
 
-## Instructions
-1. Analyze what went wrong
-2. Fix the specific issues mentioned
-3. Ensure the fix addresses the root cause
+## Diff
+{diff}
 
-Respond with the corrected file content:
-```json
-{{
-  "file_path": "path/to/file.py",
-  "new_content": "corrected complete file content",
-  "explanation": "What was fixed and why"
-}}
-```"""
+## Test result
+{tests}
 
-
-# =============================================================================
-# Summary Node Prompts
-# =============================================================================
-
-SUMMARY_PROMPT = """Create a PR-ready summary of the changes made.
-
-## Original Feature Request
-{feature_request}
-
-## Changes Made
-{changes}
-
-## Test Results
-{test_results}
-
-## Instructions
-Create a comprehensive summary including:
-1. **Title**: PR title (concise, descriptive)
-2. **Description**: Overall description of what was done
-3. **Changes Made**: Bullet list of specific changes
-4. **Files Changed**: List of modified files
-5. **Tests Passed**: Whether all tests passed
-6. **Verification Steps**: How a reviewer can verify the changes
-7. **Risk Notes**: Any concerns for reviewers
-
-Respond with a JSON object:
-```json
-{{
-  "title": "PR title",
-  "description": "Overall description",
-  "changes_made": ["change 1", "change 2"],
-  "files_changed": ["file1.py", "file2.py"],
-  "tests_passed": true,
-  "verification_steps": ["step 1", "step 2"],
-  "risk_notes": ["note 1"]
-}}
-```"""
-
-
-# =============================================================================
-# Helper Functions
-# =============================================================================
-
-def format_plan_prompt(feature_request: str, repo_context: str) -> str:
-    """Format the plan prompt with context."""
-    return PLAN_PROMPT.format(
-        feature_request=feature_request,
-        repo_context=repo_context,
-    )
-
-
-def format_checklist_prompt(plan: str) -> str:
-    """Format the checklist prompt with plan."""
-    return CHECKLIST_PROMPT.format(plan=plan)
-
-
-def format_execute_prompt(
-    checklist_item: str,
-    file_content: str,
-    repo_context: str,
-) -> str:
-    """Format the execute prompt with context."""
-    return EXECUTE_PROMPT.format(
-        checklist_item=checklist_item,
-        file_content=file_content,
-        repo_context=repo_context,
-    )
-
-
-def format_repair_prompt(
-    checklist_item: str,
-    previous_attempt: str,
-    validation_errors: str,
-) -> str:
-    """Format the repair prompt for failed validations."""
-    return EXECUTE_REPAIR_PROMPT.format(
-        checklist_item=checklist_item,
-        previous_attempt=previous_attempt,
-        validation_errors=validation_errors,
-    )
-
-
-def format_summary_prompt(
-    feature_request: str,
-    changes: str,
-    test_results: str,
-) -> str:
-    """Format the summary prompt with results."""
-    return SUMMARY_PROMPT.format(
-        feature_request=feature_request,
-        changes=changes,
-        test_results=test_results,
-    )
+Answer with:
+{{"title": "short", "description": "what changed and why", "verification_steps": ["..."], "risk_notes": ["..."]}}"""
