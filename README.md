@@ -2,6 +2,8 @@
 
 Give it a feature request and a git repository. It gives back a branch, a patch and a test result.
 
+[Project page, with a whole run](https://bananatruck.github.io/DevFlow/)
+
 ```
 plan → checklist → execute → validate → summary
                     ↺ per file  ↓   ↑
@@ -67,7 +69,7 @@ If the tests failed before the change, the summary says so. If there are no test
 - **It runs code that a model wrote.** Your tests run on your computer with your rights. There is a time limit, and your keys are kept out of their environment, but it is not a sandbox. Use it on code you could run anyway.
 - **It sends code out.** File names, the names of functions and classes, the files it changes and the test output go to DeepSeek or Kimi. The agent sends nothing anywhere else. The dashboard's framework, Next.js, sends its own anonymous usage data while you develop. Set `NEXT_TELEMETRY_DISABLED=1` to stop that.
 - **There is no login.** The server answers only to this computer. Do not put it on a network.
-- Runs are kept in `devflow.db` in this folder. Delete the file to delete them.
+- Runs started from the dashboard are kept in `devflow.db` in this folder. Delete the file to delete them.
 
 ## Limits
 
